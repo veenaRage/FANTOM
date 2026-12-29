@@ -143,8 +143,9 @@ parameter study.
 
 </details>
 
-Three more notebooks explain [membership functions](https://udayrage.github.io/FANTOM/notebooks/01_membership_functions.html),
-[shorter results](https://udayrage.github.io/FANTOM/notebooks/10_fewer_and_better_patterns.html) (top-k, closed, maximal, rules) and
+Four more notebooks explain [membership functions](https://udayrage.github.io/FANTOM/notebooks/01_membership_functions.html),
+[shorter results](https://udayrage.github.io/FANTOM/notebooks/10_fewer_and_better_patterns.html) (top-k, closed, maximal, rules),
+[synthetic databases](https://udayrage.github.io/FANTOM/notebooks/12_synthetic_databases.html) and
 [the agents](https://udayrage.github.io/FANTOM/notebooks/11_agents_and_transfer_learning.html). To run them yourself:
 
 ```
@@ -330,6 +331,33 @@ The transfer of membership functions has been tested for correctness, but not fo
 **Future work:** secure federated aggregation, in which the runs themselves would stay with the clients and which should follow only
 after the central model is validated on more real data; GPU and distributed execution.
 
+## Synthetic databases
+
+`atfpm.data.generators` draws random fuzzy databases. The same parameters and `seed` give the same database as in PAMI.
+
+| Generator | Timestamps | Places as items |
+|---|---|---|
+| `FuzzyTransactionalDatabase` | no | no |
+| `FuzzyTemporalDatabase` | yes | no |
+| `FuzzyGeoReferentialTransactionalDatabase` | no | yes |
+| `FuzzyGeoReferentialTemporalDatabase` | yes | yes |
+
+```python
+from atfpm.data.generators import FuzzyGeoReferentialTemporalDatabase
+from atfpm.patterns import georeferencedPeriodic
+
+generator = FuzzyGeoReferentialTemporalDatabase(databaseSize=1000, numItems=20, maxItemsPerTransaction=8,
+                                                x1=0, y1=0, x2=10, y2=10, seed=1)
+database = generator.create()
+neighbours = generator.createNeighbours(maxDist=3)
+print(georeferencedPeriodic(database, neighbours, minSup=0.015, maxPer=100))
+generator.save("database.txt")
+generator.saveNeighbours("neighbours.txt", maxDist=3)
+```
+
+These items are independent of each other. `atfpm.data.synthetic.familyDatabase` makes data with a structure, such as groups of similar
+sensors or a daily cycle. The [notebook](https://udayrage.github.io/FANTOM/notebooks/12_synthetic_databases.html) shows all of them.
+
 ## Where PAMI's programs went
 
 | PAMI | ATFPM |
@@ -345,7 +373,9 @@ after the central model is validated on more real data; GPU and distributed exec
 | `FuzzyCMine` | `mineCoverage(db, minRF, minCS, maxOR)` |
 | `transactionalToFuzzy`, `temporalToFuzzy`, `utilityToFuzzy`, `convertMultiTSIntoFuzzy` | `fuzzifyFile(path, partition, layout)` |
 | `FuzzyDatabase`, `MultipleTimeSeriesFuzzyDatabaseStats` (statistics) | `profile(db)` |
-| `FuzzyDatabase` (generator), `visualizeFuzzyPatterns` | `data.synthetic.randomDatabase`, `visualise.patternMap` |
+| `FuzzyDatabase` (generator) | `data.generators.FuzzyTransactionalDatabase` |
+| `FuzzyTemporalDatabase`, `FuzzyGeoReferentialTransactionalDatabase`, `FuzzyGeoReferentialTemporalDatabase` | the same names in `data.generators` |
+| `visualizeFuzzyPatterns` | `visualise.patternMap` |
 | the six `cu...` programs (CUDA) | not ported; the same patterns are found on the CPU |
 
 ## Differences from PAMI

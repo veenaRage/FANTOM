@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&amp;display=swap">
 <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head><body>
 <nav><a href="index.html">ATFPM</a><a href="algorithms.html" aria-current="page">Algorithms</a><a href="solo.html">Solo</a><a href="client.html">Client</a><a href="server.html">Server</a><a href="developer.html">Developer</a><a href="index.html#notebooks">Notebooks</a><a href="https://github.com/veenaRage/atfpm">GitHub</a><a class="feedback" href="https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml">Give feedback</a></nav>
-<main class="guide"><aside aria-label="On this page"><a href="#framework">Framework</a><a href="#frequent">Frequent</a><a href="#correlated">Correlated</a><a href="#periodic">Periodic</a><a href="#partiallyPeriodic">Partially periodic</a><a href="#segmentPeriodic">Segment-periodic</a><a href="#georeferenced">Georeferenced</a><a href="#georeferencedPeriodic">Georeferenced periodic</a><a href="#coverage">Coverage</a></aside><div>
+<main class="guide"><aside aria-label="On this page"><a href="#framework">Framework</a><a href="#frequent">Frequent</a><a href="#correlated">Correlated</a><a href="#periodic">Periodic</a><a href="#partiallyPeriodic">Partially periodic</a><a href="#segmentPeriodic">Segment-periodic</a><a href="#georeferenced">Georeferenced</a><a href="#georeferencedPeriodic">Georeferenced periodic</a><a href="#coverage">Coverage</a><a href="#generate">Make a database</a></aside><div>
 <h1>Algorithms</h1>
 <p class="lead">Eight kinds of patterns, each shown on the same small example: the PM2.5 readings of three stations over eight hours.</p>
 <section id="framework"><h2>Framework</h2>
@@ -51,6 +51,15 @@
 <img src="multimedia/coverage.jpg" width="1800" height="990" loading="lazy" alt="A and C together cover 6.5 of 8 hours, and C repeats only 23% of its support in the hours of A.">
 <details><summary>Watch it in Python</summary><img src="multimedia/coverage.gif" width="940" height="536" loading="lazy" alt="Animation: a small database is typed in, the function coverage is called, and the patterns with their measures are printed."></details>
 <p><a href="notebooks/09_coverage_patterns.html">Notebook with real data</a></p></section>
+<section id="generate"><h2>Make a database to try them</h2>
+<p>Four generators draw random fuzzy databases of any size, with or without timestamps and places.</p>
+<pre>from atfpm.data.generators import FuzzyTransactionalDatabase
+from atfpm.patterns import frequent
+
+generator = FuzzyTransactionalDatabase(databaseSize=1000, numItems=20,
+                                       maxItemsPerTransaction=8, seed=1)
+print(frequent(generator.create(), minSup=0.1))</pre>
+<p><a href="notebooks/12_synthetic_databases.html">Notebook with all four generators</a></p></section>
 </div></main>
 <footer class="band"><p>ATFPM is free software under the AGPL-3.0 licence.</p><p><a href="https://github.com/veenaRage/atfpm">Source code</a> · <a href="https://github.com/veenaRage/atfpm/issues">Issues</a></p></footer>
 </body></html>

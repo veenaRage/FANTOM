@@ -2,6 +2,12 @@
 
 Every push to `main` is released, and the last part of the version counts the commits. This file lists the changes by date.
 
+## 2026-12-29
+
+- Four generators of random fuzzy databases, ported from PAMI, in `atfpm.data.generators`: `FuzzyTransactionalDatabase` (PAMI's
+  `FuzzyDatabase`), `FuzzyTemporalDatabase`, `FuzzyGeoReferentialTransactionalDatabase` and `FuzzyGeoReferentialTemporalDatabase`.
+- A notebook on synthetic databases.
+
 ## 2026-12-28
 
 - Transfer learning between computers: `python -m atfpm.agent.server` pools the runs of its clients in an encrypted file, and

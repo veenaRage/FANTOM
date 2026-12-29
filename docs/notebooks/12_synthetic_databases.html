@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Synthetic fuzzy databases | ATFPM</title>
+<meta name="description" content="Question: how do I make a fuzzy database of a chosen size to try or to compare algorithms?">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&amp;display=swap">
+<link rel="icon" href="../icon.svg" type="image/svg+xml"><link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="code.css"></head><body>
+<nav><a href="../index.html">ATFPM</a><a href="../algorithms.html">Algorithms</a><a href="../solo.html">Solo</a><a href="../client.html">Client</a><a href="../server.html">Server</a><a href="../developer.html">Developer</a><a href="../index.html#notebooks">All notebooks</a><a href="https://github.com/veenaRage/atfpm/blob/main/notebooks/12_synthetic_databases.ipynb">Notebook file</a><a class="feedback" href="https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml">Give feedback</a></nav>
+<main class="book">
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c0"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h1 id="Synthetic-fuzzy-databases">Synthetic fuzzy databases<a class="anchor-link" href="#Synthetic-fuzzy-databases">¶</a></h1><p><strong>Question:</strong> how do I make a fuzzy database of a chosen size to try or to compare algorithms?</p>
+<p>Four generators draw random transactions. They come from <a href="https://github.com/UdayLab/PAMI">PAMI</a> and create the same databases as there for
+the same parameters and seed.</p>
+<table>
+<thead>
+<tr>
+<th>Generator</th>
+<th>Timestamps</th>
+<th>Places</th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FuzzyTransactionalDatabase</code></td>
+<td>no</td>
+<td>no</td>
+<td>frequent, correlated and coverage patterns</td>
+</tr>
+<tr>
+<td><code>FuzzyTemporalDatabase</code></td>
+<td>yes</td>
+<td>no</td>
+<td>periodic and partially periodic patterns</td>
+</tr>
+<tr>
+<td><code>FuzzyGeoReferentialTransactionalDatabase</code></td>
+<td>no</td>
+<td>yes</td>
+<td>georeferenced patterns</td>
+</tr>
+<tr>
+<td><code>FuzzyGeoReferentialTemporalDatabase</code></td>
+<td>yes</td>
+<td>yes</td>
+<td>georeferenced periodic patterns</td>
+</tr>
+</tbody>
+</table>
+<p><code>FuzzyTransactionalDatabase</code> is called <code>FuzzyDatabase</code> in PAMI.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c1">
+<div class="input">
+<div class="prompt input_prompt">In [1]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">atfpm.data.generators</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">FuzzyGeoReferentialTemporalDatabase</span><span class="p">,</span> <span class="n">FuzzyGeoReferentialTransactionalDatabase</span><span class="p">,</span>
+                                   <span class="n">FuzzyTemporalDatabase</span><span class="p">,</span> <span class="n">FuzzyTransactionalDatabase</span><span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">atfpm.data.synthetic</span><span class="w"> </span><span class="kn">import</span> <span class="n">FAMILIES</span><span class="p">,</span> <span class="n">familyDatabase</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">atfpm.patterns</span><span class="w"> </span><span class="kn">import</span> <span class="n">frequent</span><span class="p">,</span> <span class="n">georeferenced</span><span class="p">,</span> <span class="n">georeferencedPeriodic</span><span class="p">,</span> <span class="n">periodic</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c2"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h2 id="Transactions">Transactions<a class="anchor-link" href="#Transactions">¶</a></h2><p>Every transaction holds 1 to <code>maxItemsPerTransaction</code> different items, each with a random degree between 0.001 and 1. The same <code>seed</code> gives
+the same database again.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c3">
+<div class="input">
+<div class="prompt input_prompt">In [2]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">generator</span> <span class="o">=</span> <span class="n">FuzzyTransactionalDatabase</span><span class="p">(</span><span class="n">databaseSize</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">numItems</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">maxItemsPerTransaction</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">database</span> <span class="o">=</span> <span class="n">generator</span><span class="o">.</span><span class="n">create</span><span class="p">()</span>
+<span class="n">database</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[2]:</div>
+<div class="output_text output_subarea output_execute_result">
+<pre>FuzzyDatabase(transactional, 1,000 rows, 20 items, 20 labels, 4,571 entries)</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c4">
+<div class="input">
+<div class="prompt input_prompt">In [3]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">frequent</span><span class="p">(</span><span class="n">database</span><span class="p">,</span> <span class="n">minSup</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span><span class="o">.</span><span class="n">toDataFrame</span><span class="p">()</span><span class="o">.</span><span class="n">head</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[3]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>pattern</th>
+<th>support</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>(10,)</td>
+<td>101.505</td>
+</tr>
+<tr>
+<th>1</th>
+<td>(12,)</td>
+<td>112.720</td>
+</tr>
+<tr>
+<th>2</th>
+<td>(6,)</td>
+<td>113.017</td>
+</tr>
+<tr>
+<th>3</th>
+<td>(2,)</td>
+<td>113.228</td>
+</tr>
+<tr>
+<th>4</th>
+<td>(18,)</td>
+<td>113.799</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c5"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<p><code>save</code> writes the database to a file that <code>FuzzyDatabase.fromFile</code> reads:</p>
+<div class="highlight"><pre><span></span><span class="n">generator</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"transactions.txt"</span><span class="p">)</span>
+</pre></div>
+<h2 id="With-timestamps">With timestamps<a class="anchor-link" href="#With-timestamps">¶</a></h2><p>A transaction has the same timestamp as the previous one with the first probability. Otherwise one timestamp is skipped with the second.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c6">
+<div class="input">
+<div class="prompt input_prompt">In [4]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">temporal</span> <span class="o">=</span> <span class="n">FuzzyTemporalDatabase</span><span class="p">(</span><span class="mi">1000</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="n">occurrenceProbabilityOfSameTimestamp</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>
+                                 <span class="n">occurrenceProbabilityToSkipSubsequentTimestamp</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">create</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">temporal</span><span class="p">,</span> <span class="n">temporal</span><span class="o">.</span><span class="n">stamps</span><span class="p">[:</span><span class="mi">12</span><span class="p">])</span>
+<span class="n">periodic</span><span class="p">(</span><span class="n">temporal</span><span class="p">,</span> <span class="n">minSup</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">maxPer</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span><span class="o">.</span><span class="n">toDataFrame</span><span class="p">()</span><span class="o">.</span><span class="n">head</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>FuzzyDatabase(temporal, 1,000 rows, 20 items, 20 labels, 4,571 entries) [ 1  2  4  5  7  8 10 11 12 13 13 14]
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt output_prompt">Out[4]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>pattern</th>
+<th>support</th>
+<th>periodicity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>(12,)</td>
+<td>112.720</td>
+<td>24</td>
+</tr>
+<tr>
+<th>1</th>
+<td>(6,)</td>
+<td>113.017</td>
+<td>22</td>
+</tr>
+<tr>
+<th>2</th>
+<td>(2,)</td>
+<td>113.228</td>
+<td>25</td>
+</tr>
+<tr>
+<th>3</th>
+<td>(8,)</td>
+<td>114.598</td>
+<td>20</td>
+</tr>
+<tr>
+<th>4</th>
+<td>(20,)</td>
+<td>117.048</td>
+<td>22</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c7"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h2 id="With-places">With places<a class="anchor-link" href="#With-places">¶</a></h2><p>The items are different points of a grid, here with x and y from 0 to 9. <code>createNeighbours</code> joins the points whose straight distance is at
+most <code>maxDist</code>, in units of the grid.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c8">
+<div class="input">
+<div class="prompt input_prompt">In [5]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">generator</span> <span class="o">=</span> <span class="n">FuzzyGeoReferentialTransactionalDatabase</span><span class="p">(</span><span class="mi">1000</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="n">x1</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">y1</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">x2</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">y2</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">places</span> <span class="o">=</span> <span class="n">generator</span><span class="o">.</span><span class="n">create</span><span class="p">()</span>
+<span class="n">neighbours</span> <span class="o">=</span> <span class="n">generator</span><span class="o">.</span><span class="n">createNeighbours</span><span class="p">(</span><span class="n">maxDist</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">patterns</span> <span class="o">=</span> <span class="n">georeferenced</span><span class="p">(</span><span class="n">places</span><span class="p">,</span> <span class="n">neighbours</span><span class="p">,</span> <span class="n">minSup</span><span class="o">=</span><span class="mf">0.015</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">patterns</span><span class="o">.</span><span class="n">lengths</span><span class="p">())</span>
+<span class="n">patterns</span><span class="o">.</span><span class="n">toDataFrame</span><span class="p">()</span><span class="o">.</span><span class="n">tail</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>{1: 20, 2: 29}
+</pre>
+</div>
+</div>
+<div class="output_area">
+<div class="prompt output_prompt">Out[5]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>pattern</th>
+<th>support</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>44</th>
+<td>((2, 4), (3, 6))</td>
+<td>22.151</td>
+</tr>
+<tr>
+<th>45</th>
+<td>((3, 6),)</td>
+<td>120.939</td>
+</tr>
+<tr>
+<th>46</th>
+<td>((0, 0),)</td>
+<td>121.307</td>
+</tr>
+<tr>
+<th>47</th>
+<td>((8, 1),)</td>
+<td>122.742</td>
+</tr>
+<tr>
+<th>48</th>
+<td>((9, 8),)</td>
+<td>128.078</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c9"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h2 id="With-places-and-timestamps">With places and timestamps<a class="anchor-link" href="#With-places-and-timestamps">¶</a></h2>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c10">
+<div class="input">
+<div class="prompt input_prompt">In [6]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">generator</span> <span class="o">=</span> <span class="n">FuzzyGeoReferentialTemporalDatabase</span><span class="p">(</span><span class="mi">1000</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="n">x1</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">y1</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">x2</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">y2</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">placesInTime</span> <span class="o">=</span> <span class="n">generator</span><span class="o">.</span><span class="n">create</span><span class="p">()</span>
+<span class="n">georeferencedPeriodic</span><span class="p">(</span><span class="n">placesInTime</span><span class="p">,</span> <span class="n">generator</span><span class="o">.</span><span class="n">createNeighbours</span><span class="p">(</span><span class="n">maxDist</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span> <span class="n">minSup</span><span class="o">=</span><span class="mf">0.015</span><span class="p">,</span> <span class="n">maxPer</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span><span class="o">.</span><span class="n">toDataFrame</span><span class="p">()</span><span class="o">.</span><span class="n">tail</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt output_prompt">Out[6]:</div>
+<div class="output_html rendered_html output_subarea output_execute_result"><div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>pattern</th>
+<th>support</th>
+<th>periodicity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>41</th>
+<td>((2, 4), (3, 6))</td>
+<td>22.151</td>
+<td>56</td>
+</tr>
+<tr>
+<th>42</th>
+<td>((3, 6),)</td>
+<td>120.939</td>
+<td>20</td>
+</tr>
+<tr>
+<th>43</th>
+<td>((0, 0),)</td>
+<td>121.307</td>
+<td>18</td>
+</tr>
+<tr>
+<th>44</th>
+<td>((8, 1),)</td>
+<td>122.742</td>
+<td>16</td>
+</tr>
+<tr>
+<th>45</th>
+<td>((9, 8),)</td>
+<td>128.078</td>
+<td>24</td>
+</tr>
+</tbody>
+</table>
+</div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing text_cell rendered" id="cell-id=c11"><div class="prompt input_prompt">
+</div><div class="inner_cell">
+<div class="text_cell_render border-box-sizing rendered_html">
+<h2 id="Data-with-structure">Data with structure<a class="anchor-link" href="#Data-with-structure">¶</a></h2><p>The generators above draw every item independently, so their patterns arise by chance. They suit tests of correctness and of size. For data
+that resemble sensors or shops, <code>familyDatabase</code> draws quantities with a structure and makes them fuzzy, with the terms Low, Medium and
+High.</p>
+</div>
+</div>
+</div>
+<div class="cell border-box-sizing code_cell rendered" id="cell-id=c12">
+<div class="input">
+<div class="prompt input_prompt">In [7]:</div>
+<div class="inner_cell">
+<div class="input_area">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">for</span> <span class="n">family</span> <span class="ow">in</span> <span class="n">FAMILIES</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">family</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">familyDatabase</span><span class="p">(</span><span class="n">family</span><span class="p">,</span> <span class="n">rows</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">items</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<div class="output_wrapper">
+<div class="output">
+<div class="output_area">
+<div class="prompt"></div>
+<div class="output_subarea output_stream output_stdout output_text">
+<pre>independent  FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 6,477 entries)
+groups       FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 10,682 entries)
+skewed       FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 3,906 entries)
+seasonal     FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 10,233 entries)
+bursts       FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 2,555 entries)
+dense        FuzzyDatabase(temporal, 1,000 rows, 10 items, 30 labels, 17,068 entries)
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="turn"><span><a href="11_agents_and_transfer_learning.html">Previous: Agents and transfer learning</a></span><span></span></div>
+</main></body></html>
