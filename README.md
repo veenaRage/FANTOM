@@ -18,20 +18,20 @@ PM2.5 reading of 52 µg/m³ can be *Unhealthy for sensitive groups* to the degre
 - **Transfer learning.** The agents reuse what earlier datasets have taught: the membership functions, the threshold that gives a wanted
   number of patterns, and the fastest execution settings.
 
-[Website and notebooks](https://udayrage.github.io/FANTOM/) · [Changelog](https://github.com/veenaRage/atfpm/blob/main/CHANGELOG.md) · [Contributing](https://github.com/veenaRage/atfpm/blob/main/CONTRIBUTING.md) ·
+[Website and notebooks](https://veenarage.github.io/atfpm/) · [Changelog](https://github.com/veenaRage/atfpm/blob/main/CHANGELOG.md) · [Contributing](https://github.com/veenaRage/atfpm/blob/main/CONTRIBUTING.md) ·
 [Issues](https://github.com/veenaRage/atfpm/issues)
 
-![The framework of ATFPM: input, ten steps of the agents, mining engine, local knowledge, optional server and output](https://udayrage.github.io/FANTOM/multimedia/framework.jpg)
+![The framework of ATFPM: input, ten steps of the agents, mining engine, local knowledge, optional server and output](https://veenarage.github.io/atfpm/multimedia/framework.jpg)
 
 ## Choose your guide
 
 | You want to | Guide |
 |---|---|
-| use ATFPM on one computer, without a server | [Work alone](https://udayrage.github.io/FANTOM/solo.html) |
-| receive the pooled model of a server, and share your runs or not | [Use a server](https://udayrage.github.io/FANTOM/client.html), and [below](#sharing-what-was-learned) |
-| collect the runs of a group or of the public | [Run a server](https://udayrage.github.io/FANTOM/server.html), and [below](#sharing-what-was-learned) |
-| see how each algorithm works, in pictures and animations | [Algorithms](https://udayrage.github.io/FANTOM/algorithms.html) |
-| change ATFPM, or connect another program to it | [Develop](https://udayrage.github.io/FANTOM/developer.html) |
+| use ATFPM on one computer, without a server | [Work alone](https://veenarage.github.io/atfpm/solo.html) |
+| receive the pooled model of a server, and share your runs or not | [Use a server](https://veenarage.github.io/atfpm/client.html), and [below](#sharing-what-was-learned) |
+| collect the runs of a group or of the public | [Run a server](https://veenarage.github.io/atfpm/server.html), and [below](#sharing-what-was-learned) |
+| see how each algorithm works, in pictures and animations | [Algorithms](https://veenarage.github.io/atfpm/algorithms.html) |
+| change ATFPM, or connect another program to it | [Develop](https://veenarage.github.io/atfpm/developer.html) |
 
 ## Installation
 
@@ -98,55 +98,55 @@ parameter study.
 
 | Question | Function | Notebook |
 |---|---|---|
-| Which items occur together often? | `frequent` | [02](https://udayrage.github.io/FANTOM/notebooks/02_frequent_patterns.html) |
-| Which items belong together, also if they are rare? | `correlated` | [03](https://udayrage.github.io/FANTOM/notebooks/03_correlated_patterns.html) |
-| Which items occur together regularly? | `periodic` | [04](https://udayrage.github.io/FANTOM/notebooks/04_periodic_patterns.html) |
-| Which are regular for some time, even if absent for long at others? | `partiallyPeriodic` | [05](https://udayrage.github.io/FANTOM/notebooks/05_partially_periodic_patterns.html) |
-| Which events happen at the same time of the day, day after day? | `segmentPeriodic` | [06](https://udayrage.github.io/FANTOM/notebooks/06_segment_periodic_patterns.html) |
-| Which nearby places behave alike at the same time? | `georeferenced` | [07](https://udayrage.github.io/FANTOM/notebooks/07_georeferenced_patterns.html) |
-| Which nearby places behave alike regularly? | `georeferencedPeriodic` | [08](https://udayrage.github.io/FANTOM/notebooks/08_georeferenced_periodic_patterns.html) |
-| Which few items reach many rows without repeating each other? | `coverage` | [09](https://udayrage.github.io/FANTOM/notebooks/09_coverage_patterns.html) |
+| Which items occur together often? | `frequent` | [02](https://veenarage.github.io/atfpm/notebooks/02_frequent_patterns.html) |
+| Which items belong together, also if they are rare? | `correlated` | [03](https://veenarage.github.io/atfpm/notebooks/03_correlated_patterns.html) |
+| Which items occur together regularly? | `periodic` | [04](https://veenarage.github.io/atfpm/notebooks/04_periodic_patterns.html) |
+| Which are regular for some time, even if absent for long at others? | `partiallyPeriodic` | [05](https://veenarage.github.io/atfpm/notebooks/05_partially_periodic_patterns.html) |
+| Which events happen at the same time of the day, day after day? | `segmentPeriodic` | [06](https://veenarage.github.io/atfpm/notebooks/06_segment_periodic_patterns.html) |
+| Which nearby places behave alike at the same time? | `georeferenced` | [07](https://veenarage.github.io/atfpm/notebooks/07_georeferenced_patterns.html) |
+| Which nearby places behave alike regularly? | `georeferencedPeriodic` | [08](https://veenarage.github.io/atfpm/notebooks/08_georeferenced_periodic_patterns.html) |
+| Which few items reach many rows without repeating each other? | `coverage` | [09](https://veenarage.github.io/atfpm/notebooks/09_coverage_patterns.html) |
 
 <details><summary>Pictures of all algorithms</summary>
 
-**Frequent patterns.** Which items occur together often? ([animation](https://udayrage.github.io/FANTOM/multimedia/frequent.gif))
+**Frequent patterns.** Which items occur together often? ([animation](https://veenarage.github.io/atfpm/multimedia/frequent.gif))
 
-![Frequent patterns: Three stations over eight hours. The degree of {A, B} is the smaller of its two degrees, and the sum 3.7 reaches minSup = 3.](https://udayrage.github.io/FANTOM/multimedia/frequent.jpg)
+![Frequent patterns: Three stations over eight hours. The degree of {A, B} is the smaller of its two degrees, and the sum 3.7 reaches minSup = 3.](https://veenarage.github.io/atfpm/multimedia/frequent.jpg)
 
-**Correlated patterns.** Which items belong together, also if they are rare? ([animation](https://udayrage.github.io/FANTOM/multimedia/correlated.gif))
+**Correlated patterns.** Which items belong together, also if they are rare? ([animation](https://veenarage.github.io/atfpm/multimedia/correlated.gif))
 
-![Correlated patterns: {A, B} has the all-confidence 3.7 / 5 = 0.74 and is kept; {A, C} has 0.14 and is dropped.](https://udayrage.github.io/FANTOM/multimedia/correlated.jpg)
+![Correlated patterns: {A, B} has the all-confidence 3.7 / 5 = 0.74 and is kept; {A, C} has 0.14 and is dropped.](https://veenarage.github.io/atfpm/multimedia/correlated.jpg)
 
-**Periodic patterns.** Which items occur together regularly? ([animation](https://udayrage.github.io/FANTOM/multimedia/periodic.gif))
+**Periodic patterns.** Which items occur together regularly? ([animation](https://veenarage.github.io/atfpm/multimedia/periodic.gif))
 
-![Periodic patterns: The gaps between the hours of {A, B} are 1, 2, 1 and 3; the longest, 3, is within maxPer = 3.](https://udayrage.github.io/FANTOM/multimedia/periodic.jpg)
+![Periodic patterns: The gaps between the hours of {A, B} are 1, 2, 1 and 3; the longest, 3, is within maxPer = 3.](https://veenarage.github.io/atfpm/multimedia/periodic.jpg)
 
-**Partially periodic patterns.** Which are regular for some time, even if absent for long at others? ([animation](https://udayrage.github.io/FANTOM/multimedia/partiallyPeriodic.gif))
+**Partially periodic patterns.** Which are regular for some time, even if absent for long at others? ([animation](https://veenarage.github.io/atfpm/multimedia/partiallyPeriodic.gif))
 
-![Partially periodic patterns: Three of the four gaps of {A, B} are at most maxIAT = 2, which reaches minPS = 3; the longer one is tolerated.](https://udayrage.github.io/FANTOM/multimedia/partiallyPeriodic.jpg)
+![Partially periodic patterns: Three of the four gaps of {A, B} are at most maxIAT = 2, which reaches minPS = 3; the longer one is tolerated.](https://veenarage.github.io/atfpm/multimedia/partiallyPeriodic.jpg)
 
-**Segment-periodic patterns.** Which events happen at the same time of the day, day after day? ([animation](https://udayrage.github.io/FANTOM/multimedia/segmentPeriodic.gif))
+**Segment-periodic patterns.** Which events happen at the same time of the day, day after day? ([animation](https://veenarage.github.io/atfpm/multimedia/segmentPeriodic.gif))
 
-![Segment-periodic patterns: Station A is unhealthy in the first and the fourth hour of both segments, with the support 1.5.](https://udayrage.github.io/FANTOM/multimedia/segmentPeriodic.jpg)
+![Segment-periodic patterns: Station A is unhealthy in the first and the fourth hour of both segments, with the support 1.5.](https://veenarage.github.io/atfpm/multimedia/segmentPeriodic.jpg)
 
-**Georeferenced patterns.** Which nearby places behave alike at the same time? ([animation](https://udayrage.github.io/FANTOM/multimedia/georeferenced.gif))
+**Georeferenced patterns.** Which nearby places behave alike at the same time? ([animation](https://veenarage.github.io/atfpm/multimedia/georeferenced.gif))
 
-![Georeferenced patterns: A and B are neighbours and form a pattern; C is too far away and is never combined with them.](https://udayrage.github.io/FANTOM/multimedia/georeferenced.jpg)
+![Georeferenced patterns: A and B are neighbours and form a pattern; C is too far away and is never combined with them.](https://veenarage.github.io/atfpm/multimedia/georeferenced.jpg)
 
-**Georeferenced periodic patterns.** Which nearby places behave alike regularly? ([animation](https://udayrage.github.io/FANTOM/multimedia/georeferencedPeriodic.gif))
+**Georeferenced periodic patterns.** Which nearby places behave alike regularly? ([animation](https://veenarage.github.io/atfpm/multimedia/georeferencedPeriodic.gif))
 
-![Georeferenced periodic patterns: The neighbours A and B have the support 3.7, and their longest gap is 3 hours.](https://udayrage.github.io/FANTOM/multimedia/georeferencedPeriodic.jpg)
+![Georeferenced periodic patterns: The neighbours A and B have the support 3.7, and their longest gap is 3 hours.](https://veenarage.github.io/atfpm/multimedia/georeferencedPeriodic.jpg)
 
-**Coverage patterns.** Which few items reach many rows without repeating each other? ([animation](https://udayrage.github.io/FANTOM/multimedia/coverage.gif))
+**Coverage patterns.** Which few items reach many rows without repeating each other? ([animation](https://veenarage.github.io/atfpm/multimedia/coverage.gif))
 
-![Coverage patterns: A and C together cover 6.5 of 8 hours, and C repeats only 23% of its support in the hours of A.](https://udayrage.github.io/FANTOM/multimedia/coverage.jpg)
+![Coverage patterns: A and C together cover 6.5 of 8 hours, and C repeats only 23% of its support in the hours of A.](https://veenarage.github.io/atfpm/multimedia/coverage.jpg)
 
 </details>
 
-Four more notebooks explain [membership functions](https://udayrage.github.io/FANTOM/notebooks/01_membership_functions.html),
-[shorter results](https://udayrage.github.io/FANTOM/notebooks/10_fewer_and_better_patterns.html) (top-k, closed, maximal, rules),
-[synthetic databases](https://udayrage.github.io/FANTOM/notebooks/12_synthetic_databases.html) and
-[the agents](https://udayrage.github.io/FANTOM/notebooks/11_agents_and_transfer_learning.html). To run them yourself:
+Four more notebooks explain [membership functions](https://veenarage.github.io/atfpm/notebooks/01_membership_functions.html),
+[shorter results](https://veenarage.github.io/atfpm/notebooks/10_fewer_and_better_patterns.html) (top-k, closed, maximal, rules),
+[synthetic databases](https://veenarage.github.io/atfpm/notebooks/12_synthetic_databases.html) and
+[the agents](https://veenarage.github.io/atfpm/notebooks/11_agents_and_transfer_learning.html). To run them yourself:
 
 ```
 git clone https://github.com/veenaRage/atfpm.git
@@ -172,7 +172,7 @@ The kind of database is recognised from the first row.
 | segmented | a segment, such as a day, that starts with the position of every label | `1  2:a.Low  b.High:0.8  0.3` |
 
 A file of neighbours holds an item and then its neighbours on every line, separated by tabs. For a table of numbers, use
-`fuzzifyTable`, and for a file of quantities `fuzzifyFile`; see the notebook on [membership functions](https://udayrage.github.io/FANTOM/notebooks/01_membership_functions.html).
+`fuzzifyTable`, and for a file of quantities `fuzzifyFile`; see the notebook on [membership functions](https://veenarage.github.io/atfpm/notebooks/01_membership_functions.html).
 
 ## Parameters
 
@@ -302,7 +302,7 @@ python -m atfpm.agent.server --folder atfpm-data --host 0.0.0.0 --tls-cert cert.
 ```
 
 It encrypts every run in `atfpm-data/pool.sqlite`. Keep a copy of its key, `~/.config/atfpm/server.key`, in another place: without the key
-the runs are lost. The [server guide](https://udayrage.github.io/FANTOM/server.html) explains a server for everyone that runs continuously.
+the runs are lost. The [server guide](https://veenarage.github.io/atfpm/server.html) explains a server for everyone that runs continuously.
 Whether pooled runs of several users improve the recommendations has not been measured yet.
 
 ### Does the transfer help?
@@ -356,7 +356,7 @@ generator.saveNeighbours("neighbours.txt", maxDist=3)
 ```
 
 These items are independent of each other. `atfpm.data.synthetic.familyDatabase` makes data with a structure, such as groups of similar
-sensors or a daily cycle. The [notebook](https://udayrage.github.io/FANTOM/notebooks/12_synthetic_databases.html) shows all of them.
+sensors or a daily cycle. The [notebook](https://veenarage.github.io/atfpm/notebooks/12_synthetic_databases.html) shows all of them.
 
 ## Where PAMI's programs went
 
@@ -422,7 +422,7 @@ commits, so it grows by itself. To release from your own computer, with your tok
 
 ## Feedback
 
-`python -m atfpm feedback` or the button "Give feedback" on the [website](https://udayrage.github.io/FANTOM/) opens a [form on GitHub](https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml). Your answer is saved there
+`python -m atfpm feedback` or the button "Give feedback" on the [website](https://veenarage.github.io/atfpm/) opens a [form on GitHub](https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml). Your answer is saved there
 as a public issue, and only after you press the button of the form. You need a GitHub account.
 
 ## Licence

@@ -1,5 +1,5 @@
 # The public transfer-learning server as a service that starts with the computer and restarts after a failure.
-# Install: see https://udayrage.github.io/FANTOM/server.html#continuous
+# Install: see https://veenarage.github.io/atfpm/server.html#continuous
 [Unit]
 Description=ATFPM transfer-learning server
 After=network-online.target

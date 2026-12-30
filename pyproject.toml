@@ -22,7 +22,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/veenaRage/atfpm"
-Documentation = "https://udayrage.github.io/FANTOM/"
+Documentation = "https://veenarage.github.io/atfpm/"
 Issues = "https://github.com/veenaRage/atfpm/issues"
 Changelog = "https://github.com/veenaRage/atfpm/blob/main/CHANGELOG.md"
 
