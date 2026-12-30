@@ -55,7 +55,7 @@ def withRuns(folder, runs=3):
 def test_a_record_holds_numbers_only_and_hides_the_checksums(tmp_path):
     run = withRuns(tmp_path).experience.runs(packaged=False)[0]
     record = anonymous(run, "salt")
-    assert valid(record) and record.keys() == set(FIELDS)
+    assert valid(record) and record.keys() == {*FIELDS, "algorithmName"} and record["algorithmName"] == "agent"
     assert not {"message", "time", "digest"} & record.keys()
     assert record["task"] != run["task"] and record["source"] not in run["source"]
     assert anonymous(run, "other")["source"] != record["source"]

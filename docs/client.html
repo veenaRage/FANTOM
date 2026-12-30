@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&amp;display=swap">
 <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head><body>
 <nav><a href="index.html">ATFPM</a><a href="algorithms.html">Algorithms</a><a href="solo.html">Solo</a><a href="client.html" aria-current="page">Client</a><a href="server.html">Server</a><a href="developer.html">Developer</a><a href="index.html#notebooks">Notebooks</a><a href="https://github.com/veenaRage/atfpm">GitHub</a><a class="feedback" href="https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml">Give feedback</a></nav>
-<main class="guide"><aside aria-label="On this page"><a href="#connect">Connect</a><a href="#switch">Choose a mode</a><a href="#sent">What is sent</a><a href="#now">Update now, and check</a><a href="#public">The public server</a></aside><div>
+<main class="guide"><aside aria-label="On this page"><a href="#connect">Connect</a><a href="#switch">Choose a mode</a><a href="#functions">In every function</a><a href="#sent">What is sent</a><a href="#now">Update now, and check</a><a href="#public">The public server</a></aside><div>
 <h1>Use a server</h1>
 <p class="lead">A client downloads the pooled model of a server. It also uploads facts about its own runs, unless you switch that off.</p>
 <section id="connect"><h2>Connect</h2>
@@ -33,6 +33,19 @@ client.connect("https://atfpm.example.org", upload=False)
 client.download()                 # the updated model
 client.allowUpload(True)          # share the runs from now on</pre>
 </section>
+<section id="functions"><h2>In every function</h2>
+<p>The mining functions take part themselves, in a script, in Jupyter or in Colab. One call decides how, and is remembered:</p>
+<pre>import atfpm
+atfpm.setTransferLearning(model="latest+local", statistics="server", sendEvery="call",
+                          server="https://atfpm.example.org")
+atfpm.patterns.periodic(database, minSup=0.1, maxPer=24)
+atfpm.mine(database, minSup=0.1, share=False)     # neither kept nor sent</pre>
+<p><code>model</code> is <code>"available"</code>, <code>"latest"</code>, <code>"latest+local"</code> or <code>"none"</code>; <code>statistics</code> is <code>"server"</code>, <code>"local"</code> or <code>"none"</code>; <code>sendEvery</code> is <code>"call"</code>, <code>"hour"</code>, <code>"day"</code> or <code>"manual"</code>. <code>atfpm.transferLearning()</code> shows what is in force.</p>
+<p>The settings are kept in <code>~/.config/atfpm/atfpm.conf</code>. The program <code>atfpm-conf</code> changes them for good, or uses another file for one program:</p>
+<pre>atfpm-conf set model=latest statistics=local
+atfpm-conf load my.conf
+atfpm-conf run my.conf -- python script.py</pre>
+</section>
 <section id="sent"><h2>What is sent</h2>
 <p>See the exact records before you decide:</p>
 <pre>python -m atfpm.agent.client preview --all</pre>
@@ -54,7 +67,8 @@ python -m atfpm.agent.client status</pre>
 <p>The model is a list of runs in the file <code>~/.cache/atfpm/shared.jsonl.gz</code>. Your computer trains on it together with your own runs. To stop using it, run <code>disconnect --delete-model</code>.</p>
 </section>
 <section id="public"><h2>The public server</h2>
-<p>No public server exists yet. Once a release names one, the agents will use it by default. They will first show a notice that says what is shared and how to switch it off, and they will send nothing before the experiment after that notice.</p>
+<p>The public server is <code>https://everest.u-aizu.ac.jp/atfpm</code>, run by the authors at the University of Aizu. It is the default as long as you have decided nothing. The first run shows a notice that says what is shared and how to switch it off, and nothing is sent before the run after that notice.</p>
+<p><code>atfpm.setTransferLearning("available", "local")</code> keeps everything on your computer, and <code>atfpm.setTransferLearning("latest", "local")</code> receives the model without sending anything.</p>
 </section>
 </div></main>
 <footer class="band"><p>ATFPM is free software under the AGPL-3.0 licence.</p><p><a href="https://github.com/veenaRage/atfpm">Source code</a> · <a href="https://github.com/veenaRage/atfpm/issues">Issues</a></p></footer>

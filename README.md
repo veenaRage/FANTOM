@@ -231,10 +231,13 @@ tuned for speed. Only execution settings, which cannot change the patterns, are 
 | execution settings | a model of the earlier runs, plus a Gaussian process of its errors on the new dataset (Bayesian optimisation) |
 
 **What is stored.** Every run through the agents, trial runs included, becomes one record with the same fields for all algorithms. A
-direct call of `atfpm.mine` stores nothing.
+direct call of `atfpm.mine` or a function of `atfpm.patterns` stores the same record once you have decided so with
+[`setTransferLearning`](#transfer-learning-in-every-function), or after the notice of the
+[public server](#sharing-what-was-learned).
 
 | Field | Content |
 |---|---|
+| `algorithmName` | the function that was called, such as `periodic`, `mineTopK` or `coverage`, or `agent` |
 | `features` | 30 numbers on the data, the task and the computer, such as rows, items, row length and its variation, density, item frequencies |
 | `hardware` | processor, cores, threads, clock, cache, memory, swap, GPU, operating system; no host name and no serial number |
 | `family`, `parameters`, `execution`, `limits` | the kind of patterns, its thresholds, the execution settings with the number of threads, the limits |
@@ -247,6 +250,7 @@ direct call of `atfpm.mine` stores nothing.
 | File in `~/.cache/atfpm` | Content |
 |---|---|
 | `experience.sqlite` | your runs, in the table `runs` |
+| `server.json` | what the client remembers, such as the last run that was sent |
 | `thresholds.npz`, `execution.npz` | the trained models |
 | `partitions.json` | the membership functions that a person gave or approved |
 | `shared.jsonl.gz` | the model of a server, if you use one: runs of other computers |
@@ -272,6 +276,72 @@ full run, and `Policy(autonomy="full")` works without asking, within the limits.
 gets the request and aggregates, never rows; a remote one needs `Policy(allowRemote=True)`. A threshold that the request
 does not state is rejected, and so is an explanation with a number that was not computed.
 
+**Pursue a goal.** `agent.run` makes one experiment. `agent.pursue` goes on until a goal is reached: after every experiment it observes
+the outcome, decides on the next action, and acts. The language model decides, if there is one, else rules do. If your thresholds
+gave no patterns or needed too much time, it proposes others, and changes them only after your approval, whatever the autonomy.
+
+```python
+found = agent.pursue("database.txt", "periodic patterns with maxPer 100 and minSup 0.9", maxSteps=5)
+print(found.summary())                                     # every step with its outcome, decision and reason
+```
+
+With a language model, the execution setting of a run of more than about ten seconds is also reviewed: the model chooses among the best settings that transfer learning
+proposes, and can neither invent one nor take one that is predicted to be more than 15% worse. Whether its choice is better than
+that of the learned model has not been measured.
+
+### Transfer learning in every function
+
+The mining functions take part themselves, in a script, in Jupyter or in Colab. One call decides how, for all of them and for the
+agents, and is remembered on the computer:
+
+```python
+import atfpm
+
+atfpm.setTransferLearning(
+    model="latest+local",                                  # learn from the newest model of the server and from your own runs
+    statistics="server",                                   # keep the facts about every run here, and send them
+    sendEvery="call",                                      # soon after every run, in the background
+    server="https://atfpm.example.org",                    # or an IP address
+    autoConfigure=True)                                    # use the settings that were learned
+
+patterns = atfpm.patterns.periodic(database, minSup=0.1, maxPer=24)
+patterns = atfpm.mine(database, minSup=0.1, share=False)   # this run is neither kept nor sent
+```
+
+| Argument | Values |
+|---|---|
+| `model` | `"available"`: what is on this computer; `"latest"`: the newest model of the server; `"latest+local"`: that and your own runs; `"none"` |
+| `statistics` | `"server"`: kept here and sent; `"local"`: only kept here; `"agents"`: only those of the agents are kept; `"none"` |
+| `sendEvery` | `"call"`, `"hour"`, `"day"`, or `"manual"`, which waits for `atfpm.syncTransferLearning()` |
+| `server` | URL, name or IP address; without a port, 8765 is used unless a URL is given |
+| `token`, `certificate`, `insecure` | for a private server; its own certificate; allow an unencrypted connection |
+| `refreshHours` | how often to look for a newer model (24) |
+| `autoConfigure` | choose the execution settings of every run; they change the runtime and the memory, never the patterns |
+
+**The configuration.** These settings are kept in a text file, `~/.config/atfpm/atfpm.conf`, which you can also edit. The program
+`atfpm-conf` (or `python -m atfpm.conf`) shows and changes it:
+
+```
+atfpm-conf                                          # what is in force, and where each value comes from
+atfpm-conf set model=latest statistics=local        # permanently
+atfpm-conf set --conf my.conf statistics=none       # make or change another file
+atfpm-conf load my.conf                             # take it over permanently
+atfpm-conf run my.conf -- python script.py          # use it only for this program
+```
+
+In Python, `atfpm.setTransferLearning(conf="my.conf")` takes a file over permanently, and `atfpm.conf.use("my.conf")` uses it until the
+program ends, or until the end of a `with` block; the permanent file is not changed. Runs that are made under temporary settings
+are never sent later because of the permanent ones. `atfpm-conf keys` lists all settings. Those of the section `[server]` are for
+`python -m atfpm.agent.server`, which also takes `--conf FILE`. Tokens and keys do not belong in the file. If it has a mistake, a
+message says so, and nothing is kept or sent until it is corrected.
+
+`atfpm.transferLearning()` shows the settings. `ATFPM_SERVER_URL` in the environment names a server without any call, which suits
+Colab. An error in recording or sending never stops a search, and recording takes at most about a tenth of the mining time.
+
+`atfpm.recommend(database, minSup=0.1)` returns the best execution setting with the reason, and how users of similar data set the
+optional constraints. A constraint changes the patterns, so that it is only shown and never applied. The models need
+`atfpm[agent]`; without it, the server is asked.
+
 ### Sharing what was learned
 
 A server pools the runs of its clients, and every client trains on the pool. Uploads and downloads are separate: with uploads off, the
@@ -285,13 +355,15 @@ updated model still arrives.
 | alone | `python -m atfpm.agent.client mode isolated` | no | no |
 
 Before the first use, `python -m atfpm.agent.client connect https://atfpm.example.org` names the server and starts in the first mode.
-While connected, the agents upload after every experiment and download once a day. `python -m atfpm.agent.client preview --all` shows
+While connected, the agents and the mining functions upload after every run and download once a day. `python -m atfpm.agent.client preview --all` shows
 exactly what would be sent: the fields above without `user`, `time`, `message` and `digest`. Rows, labels, file names and patterns are
 never sent.
 `ATFPM_UPLOAD=off` or `DO_NOT_TRACK=1` in the environment also switches uploads off.
 
-**No public server exists yet**, so nothing is sent unless you connect to a server. Once a release names one, the agents will use it by
-default, after a notice that says how to switch it off.
+**The public server** is `https://everest.u-aizu.ac.jp/atfpm`, run by the authors at the University of Aizu. It is the default as long as you have
+decided nothing: the first run shows a notice that says what is shared and how to switch it off, and nothing is sent before the run
+after that notice. `atfpm.setTransferLearning("available", "local")` keeps everything on your computer, and
+`atfpm.setTransferLearning("latest", "local")` receives the model without sending anything.
 
 A server for a group, with a token that its clients also put into `ATFPM_SERVER_TOKEN`:
 
@@ -302,7 +374,9 @@ python -m atfpm.agent.server --folder atfpm-data --host 0.0.0.0 --tls-cert cert.
 ```
 
 It encrypts every run in `atfpm-data/pool.sqlite`. Keep a copy of its key, `~/.config/atfpm/server.key`, in another place: without the key
-the runs are lost. The [server guide](https://veenarage.github.io/atfpm/server.html) explains a server for everyone that runs continuously.
+the runs are lost. `--persist FOLDER` writes every upload to a second folder before it is confirmed, for hosts whose disk is emptied at a restart, and
+[`deploy/huggingface`](https://github.com/veenaRage/atfpm/tree/main/deploy/huggingface) puts such a server on Hugging Face (a PRO plan is
+needed). The [server guide](https://veenarage.github.io/atfpm/server.html) explains a server for everyone that runs continuously.
 Whether pooled runs of several users improve the recommendations has not been measured yet.
 
 ### Does the transfer help?

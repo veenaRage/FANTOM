@@ -1,5 +1,6 @@
 """The k strongest patterns, for users who know how many patterns they want but no threshold."""
 
+import functools
 import math
 import time
 
@@ -12,7 +13,7 @@ from atfpm.engine.search import MiningStopped, _positive, mine
 
 
 def mineTopK(database: FuzzyDatabase, k: int, *, minLength: int = 1, timeout: float | None = None,
-             maxPatterns: int = 50_000_000, **constraints) -> PatternSet:
+             maxPatterns: int = 50_000_000, _search=mine, **constraints) -> PatternSet:
     """The k patterns with the largest support among those that have at least ``minLength`` labels and satisfy the
     ``constraints``, which are the optional parameters of :func:`atfpm.mine`. Patterns that tie with the k-th are
     included, so that the result does not depend on any order; fewer are returned only if no more exist.
@@ -37,7 +38,7 @@ def mineTopK(database: FuzzyDatabase, k: int, *, minLength: int = 1, timeout: fl
         if left is not None and left <= 0:
             raise MiningStopped(f"the search took longer than {timeout} s")
         try:
-            found = mine(database, share, timeout=left, maxPatterns=cap, **constraints)
+            found = _search(database, share, timeout=left, maxPatterns=cap, **constraints)
         except MiningStopped as stopped:
             if "patterns" not in str(stopped) or cap == maxPatterns:
                 raise
@@ -55,3 +56,11 @@ def mineTopK(database: FuzzyDatabase, k: int, *, minLength: int = 1, timeout: fl
             share = math.sqrt(tooLoose * tooStrict)
         else:                                        # a very large number of patterns has the same support
             share, cap = tooLoose, maxPatterns
+
+
+def sharing(search):
+    """:func:`mineTopK` with another function for its searches, each of which can then be recorded."""
+    @functools.wraps(mineTopK)
+    def call(database: FuzzyDatabase, k: int, **options) -> PatternSet:
+        return mineTopK(database, k, _search=search, **options)
+    return call

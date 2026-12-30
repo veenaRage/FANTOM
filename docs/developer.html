@@ -25,7 +25,7 @@ ruff check .</pre>
 <p>A private server expects <code>Authorization: Bearer</code> with the token. Both sides check every record with <code>valid</code> in <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/agent/sharing.py"><code>atfpm/agent/sharing.py</code></a>.</p>
 </section>
 <section id="public"><h2>Name a public server</h2>
-<p>The address that clients use by default is <code>DEFAULT</code> in <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/agent/client.py"><code>atfpm/agent/client.py</code></a>. It is <code>None</code> until a public server runs.</p>
+<p>The address that clients use by default is <code>DEFAULT</code> in <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/agent/client.py"><code>atfpm/agent/client.py</code></a>. <code>None</code> stands for no public server.</p>
 </section>
 <section id="other"><h2>Record another algorithm</h2>
 <p>Runs of a program outside ATFPM, such as a distributed one, can be kept beside your own, with its communication and energy. The models do not learn from them, because its settings mean something else.</p>

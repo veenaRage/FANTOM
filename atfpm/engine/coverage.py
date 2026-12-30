@@ -43,11 +43,11 @@ def mineCoverage(database: FuzzyDatabase, minRF: float, minCS: float, maxOR: flo
     stop = np.zeros(1, np.int64)
     task = lambda first, end: kernels.coverRoots(first, end, colPtr, colRow, colDegree, support[chosen], cap, mass,
                                                  rows, min(maxLength or len(chosen), len(chosen)), maxPatterns, stop)
+    workers = workers or (availableCpus() if len(colRow) > SMALL else 1)
     if len(chosen):
-        workers = workers or (availableCpus() if len(colRow) > SMALL else 1)
         parent, label, found = runInThreads(task, len(chosen), workers, timeout, stop, maxPatterns)
     else:
         parent, label, found = np.empty(0, np.int32), np.empty(0, np.int32), NO_STAMPS
     return PatternSet(tuple(database.names[x] for x in chosen), parent, label, {"coverage": found}, rows,
                       time.perf_counter() - began, found >= mass,
-                      optionalFeatures({"minRF": minRF, "maxLength": maxLength}, {"workers": workers}))
+                      optionalFeatures({"minRF": minRF, "maxLength": maxLength}, {"workers": workers}), {"workers": workers})

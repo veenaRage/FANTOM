@@ -56,7 +56,7 @@ print(result.summary())</pre>
 </section>
 <section id="alone"><h2>Make sure that nothing leaves the computer</h2>
 <pre>python -m atfpm.agent.client disconnect</pre>
-<p>This decision is remembered. A version of ATFPM that knows a public server will then not use it. At present no public server exists, so nothing is sent unless you <a href="client.html">connect to a server</a>.</p>
+<p>This decision is remembered. Without it, ATFPM uses the <a href="client.html#public">public server</a> after a notice.</p>
 <p>A remote language model is separate from this: it is used only if you pass one and set <code>Policy(allowRemote=True)</code>.</p>
 </section>
 </div></main>

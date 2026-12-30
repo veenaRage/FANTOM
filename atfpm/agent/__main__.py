@@ -49,6 +49,7 @@ def main(arguments=None) -> int:
     add("--allow-remote", action="store_true", help="the request and aggregates may be sent to a remote model")
     add("--threads", type=int, metavar="N", help="at most so many threads")
     add("--user", help="name that is stored with the runs, only on this computer (default: the login name)")
+    add("--steps", type=int, metavar="N", help="pursue the request over up to N experiments, instead of stopping at the first")
     add("--history", action="store_true", help="list the experiments")
     options = parser.parse_args(arguments)
     if options.history:
@@ -74,12 +75,19 @@ def main(arguments=None) -> int:
             table = {"stamps": stamps, "units": options.unit,
                      "groups": {str(c): "all columns" for c in data.columns} if options.shared else None}
         call = agent.recommend if options.recommend else agent.run
+        if options.steps:
+            if options.recommend or not options.request:
+                raise ValueError("--steps needs a request in words, and excludes --recommend")
+            call = lambda data, request, **more: agent.pursue(data, request, maxSteps=options.steps, **more)
         result = call(data, request=options.request, family=options.family, parameters=parameters, sep=options.sep,
                       neighbours=options.neighbours or options.distance, targetPatterns=tuple(options.patterns) if options.patterns else None,
                       objective=options.objective, maxRuntime=options.maxRuntime, maxMemory=options.maxMemory, **table)
     except (OSError, KeyError, ValueError, ProviderError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
+    if options.steps:
+        print(result.summary() + "\n")
+        result = result.result
     print(result.summary())
     if result.explanation:
         print("\n" + result.explanation)

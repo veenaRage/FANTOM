@@ -25,7 +25,12 @@ SMALL = 200_000                                      # entries below which threa
 
 
 class MiningStopped(RuntimeError):
-    """The search exceeded ``timeout`` or ``maxPatterns``; there is no partial result, as it would be incomplete."""
+    """The search exceeded ``timeout`` or ``maxPatterns``; there is no partial result, as it would be incomplete.
+    ``workers`` is the number of threads that were used, if it is known."""
+
+    def __init__(self, message: str, workers: int | None = None):
+        super().__init__(message)
+        self.workers = workers
 
 
 def availableCpus() -> int:
@@ -74,10 +79,10 @@ def runInThreads(task: Callable, columns: int, workers: int, timeout: float | No
                 if found > limit:
                     stop[0] = 2
                 if stop[0] == 2:
-                    raise MiningStopped(f"more than {limit:,} patterns; raise a threshold or maxPatterns")
+                    raise MiningStopped(f"more than {limit:,} patterns; raise a threshold or maxPatterns", workers)
         except TimeoutError:
             stop[0] = 1
-            raise MiningStopped(f"the search took longer than {timeout} s") from None
+            raise MiningStopped(f"the search took longer than {timeout} s", workers) from None
         finally:
             if len(parts) < len(futures):            # also on Ctrl+C: end the running kernels, drop the waiting ones
                 stop[0] = stop[0] or 1
@@ -188,4 +193,5 @@ def mine(database: FuzzyDatabase, minSup: int | float, *, minAllConf: float | No
                                  "termsPerItem": termsPerItem, "maxLength": maxLength},
                                 asdict(execution) | {"workers": workers})
     return PatternSet(tuple(database.names[x] for x in chosen), parent, label, measures, rows,
-                      time.perf_counter() - began, optional=optional)
+                      time.perf_counter() - began, optional=optional,
+                      execution=asdict(execution) | {"workers": workers})

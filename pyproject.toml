@@ -20,6 +20,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 
+[project.scripts]
+atfpm-conf = "atfpm.conf.__main__:main"
+
 [project.urls]
 Homepage = "https://github.com/veenaRage/atfpm"
 Documentation = "https://veenarage.github.io/atfpm/"

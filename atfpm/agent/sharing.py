@@ -9,21 +9,29 @@ import hashlib
 import hmac
 import json
 import math
-import os
 import re
+import sys
 from pathlib import Path
 
+from atfpm import conf
 from atfpm.agent.experience import COLUMNS, OWN
 from atfpm.agent.features import NAMES
 from atfpm.agent.hardware import FIELDS as HARDWARE
 from atfpm.agent.hardware import plain
 from atfpm.agent.schema import COOCCURRENCE, REQUIRED, SPACE, canonical
+from atfpm.conf.files import writeSafely  # noqa: F401 - also used by the client and the server
 
 FIELDS = ("task", "source", "family", "parameters", "features", "execution", "status", "seconds", "cpuSeconds",
           "searchMemoryMB", "patterns", "version", "algorithm", "chosenBy", "recommended", "accepted", "validation", "optional",
           "limits", "peakMemoryMB", "communicationMB", "energyJoule", "hardware")
 STATES = ("ok", "timeout", "memory", "patterns", "declined")
-ORIGINS = ("default", "memory", "transfer", "transfer and trial runs")
+ORIGINS = ("default", "memory", "transfer", "transfer and trial runs", "language model")
+ALGORITHMS = ("mine", "mineTopK", "mineCoverage", "agent", *REQUIRED)            # the values of algorithmName
+DEFAULTS = {                                         # what the file SETTINGS holds
+    "url": None, "connected": False, "upload": False, "download": True, "sentUpTo": 0, "salt": None, "model": None,
+    "cafile": None, "insecure": False, "decided": False, "identityOf": None, "pauseUntil": 0, "downloadAfter": 0, "uploadAfter": 0,
+    "record": None,                                  # keep the runs of direct calls; None: while a server is connected
+    "learnFrom": "latest+local", "sendEvery": "call", "refreshHours": 24, "autoConfigure": False}
 THRESHOLDS = {*COOCCURRENCE, *REQUIRED["coverage"]} - {"neighbours"}
 MODEL, SETTINGS = "shared.jsonl.gz", "server.json"
 LARGEST = 512 * 2**20                                # bytes of an unpacked model
@@ -32,7 +40,91 @@ LARGEST = 512 * 2**20                                # bytes of an unpacked mode
 def anonymous(run: dict, salt: str) -> dict:
     """The part of a run that may leave this computer."""
     keyed = lambda text: hmac.new(salt.encode(), str(text).encode(), hashlib.sha256).hexdigest()[:20]
-    return {name: run.get(name) for name in FIELDS} | {"algorithm": run.get("algorithm") or OWN, "task": keyed(run["task"]), "source": keyed(run["source"])}
+    named = {"algorithmName": run["algorithmName"]} if run.get("algorithmName") else {}      # unknown for earlier runs
+    return {name: run.get(name) for name in FIELDS} | named | {
+        "algorithm": run.get("algorithm") or OWN, "task": keyed(run["task"]), "source": keyed(run["source"])}
+
+
+def _state(folder) -> dict:
+    try:
+        found = json.loads((Path(folder) / SETTINGS).read_text(encoding="utf-8"))
+        return DEFAULTS | found if isinstance(found, dict) else dict(DEFAULTS)
+    except (OSError, ValueError):
+        return dict(DEFAULTS)
+
+
+_warned = set()
+
+
+def readSettings(folder) -> dict:
+    """The settings of transfer learning in a folder of ATFPM: those of the configuration (see :mod:`atfpm.conf`), and what the
+    client remembers itself. A configuration with a mistake is reported, and then nothing is kept or exchanged."""
+    from atfpm.agent import client as clients
+    found = _state(folder)
+    try:
+        path = conf.permanentPath(folder)
+        client = lambda values: {key: value for key, value in values.items() if key[0] == "client"}
+        permanent, temporary = client(conf.read(path)) if path.exists() else {}, client(conf.temporary())
+        if permanent:
+            found |= conf.toClient(permanent, _plain(found), clients.DEFAULT) | {"decided": found["decided"] or not found["connected"]}
+        found["temporary"] = bool(temporary)
+        if temporary:
+            url = found["url"]
+            found |= conf.toClient(temporary, found, clients.DEFAULT) | {"decided": True}
+            if found["url"] != url:                  # another server knows nothing of the usual one
+                found |= {name: DEFAULTS[name] for name in REMEMBERED} | {
+                    k: v for k, v in _state(placeOf(folder, found)).items() if k in REMEMBERED}
+                found["elsewhere"] = True
+        return found
+    except (OSError, ValueError) as error:
+        if str(error) not in _warned:
+            _warned.add(str(error))
+            print(f"atfpm: nothing is shared or kept, since the configuration has a mistake: {error}", file=sys.stderr)
+        return dict(DEFAULTS) | {"decided": True, "record": False, "temporary": False}
+
+
+REMEMBERED = ("sentUpTo", "salt", "model", "identityOf", "pauseUntil", "downloadAfter", "uploadAfter")
+
+
+def _plain(state: dict) -> dict:
+    """The defaults, or the settings of a file from before there was a configuration."""
+    return DEFAULTS | {name: state[name] for name in conf.USER}
+
+
+def placeOf(folder, settings: dict) -> Path:
+    """The folder of the model and of what the client remembers: another one if temporary settings name another server."""
+    if not settings.get("elsewhere") and not settings.get("temporary"):
+        return Path(folder)
+    usual = _usualUrl(folder)
+    if settings["url"] in (None, usual):
+        return Path(folder)
+    return Path(folder) / "servers" / hashlib.sha256(settings["url"].encode()).hexdigest()[:16]
+
+
+def _usualUrl(folder) -> str | None:
+    path = conf.permanentPath(folder)
+    return (conf.read(path) if path.exists() else {}).get(("client", "server")) or _state(folder)["url"]
+
+
+def reservation(folder) -> str | None:
+    """The mark of a run that is made now: see ``reserved`` in :class:`atfpm.agent.experience.Experience`."""
+    from atfpm.agent.client import uploadsForbidden
+    settings = readSettings(folder)
+    sends = settings["connected"] and settings["upload"] and not uploadsForbidden()
+    if settings["temporary"]:
+        return settings["url"] if sends else "temporary"
+    return None if sends else "kept"
+
+
+def validFeatures(features) -> bool:
+    """Whether these are the numbers that describe a task, and nothing else."""
+    return (isinstance(features, dict) and features.keys() == set(NAMES)
+            and all(_number(x, -1e12, 1e12) for x in features.values()))
+
+
+def validSettings(execution) -> bool:
+    """Whether this is a complete execution setting."""
+    return _settings(execution)
 
 
 def key(record: dict) -> str:
@@ -93,11 +185,12 @@ def _decisions(record) -> bool:
 
 def valid(record) -> bool:
     """Whether a record has exactly the expected fields with possible values, so that the models can learn from it."""
-    if not isinstance(record, dict) or record.keys() != set(FIELDS):
+    if not isinstance(record, dict) or record.keys() - {"algorithmName"} != set(FIELDS):
+        return False
+    if record.get("algorithmName", "mine") not in ALGORITHMS:
         return False
     features, execution, parameters = record["features"], record["execution"], record["parameters"]
-    if not (isinstance(features, dict) and features.keys() == set(NAMES)
-            and all(_number(x, -1e12, 1e12) for x in features.values())):
+    if not validFeatures(features):
         return False
     if not _name(record["algorithm"]) or not _decisions(record) or not _hardware(record["hardware"]) or not (
             parameters is None or _thresholds(parameters)):
@@ -115,7 +208,7 @@ def valid(record) -> bool:
     if record["status"] == "ok":
         if record["algorithm"] != OWN:               # another program may not measure everything
             return all(x is None or _number(x, 0, 1e15) for x in (record["patterns"], *costs))
-        return (_number(record["patterns"], 0, 1e15, True) and _number(costs[0], 1e-9, 1e9) and _number(costs[2], 1e-3, 1e9)
+        return (_number(record["patterns"], 0, 1e15, True) and _number(costs[0], 1e-9, 1e9) and (costs[2] is None or _number(costs[2], 1e-3, 1e9))
                 and (costs[1] is None or _number(costs[1], 0, 1e12)))
     return record["status"] in STATES[1:] and record["patterns"] is None and costs == [None] * 3
 
@@ -135,28 +228,13 @@ def unpack(data: bytes) -> list[dict]:
     return [record for record in map(json.loads, text.splitlines()) if valid(record)]
 
 
-def writeSafely(path: Path, data: bytes, mode: int = 0o600) -> None:
-    """Replace a file as a whole, so that no reader sees a part of it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    try:
-        with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as file:
-            file.write(data)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def downloaded(folder: Path, own: list[dict]) -> list[dict]:
     """The runs of other computers in the model that was downloaded last; those of this computer are left out."""
-    path = Path(folder) / MODEL
+    settings = readSettings(folder)
+    path = placeOf(folder, settings) / MODEL
     if not path.exists():
         return []
-    settings = Path(folder) / SETTINGS
-    try:
-        salt = json.loads(settings.read_text(encoding="utf-8"))["salt"]
-    except (OSError, ValueError, KeyError):          # not connected, or the settings belong to another user
-        salt = None
+    salt = settings["salt"]                          # None: not connected, or the settings belong to another user
     known = {key(anonymous(run, salt)) for run in own} if salt else set()
     return [dict.fromkeys(COLUMNS) | record for record in unpack(path.read_bytes())
             if key(record) not in known]
