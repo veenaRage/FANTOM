@@ -96,16 +96,21 @@ python -m atfpm database.txt --minSup 0.1 --maxPer 24
 Every family has a function in `atfpm.patterns` and an executed notebook, with a small example that can be checked by hand, real data and a
 parameter study.
 
-| Question | Function | Notebook |
+| Question | Algorithm | Notebook |
 |---|---|---|
-| Which items occur together often? | `frequent` | [02](https://veenarage.github.io/atfpm/notebooks/02_frequent_patterns.html) |
-| Which items belong together, also if they are rare? | `correlated` | [03](https://veenarage.github.io/atfpm/notebooks/03_correlated_patterns.html) |
-| Which items occur together regularly? | `periodic` | [04](https://veenarage.github.io/atfpm/notebooks/04_periodic_patterns.html) |
-| Which are regular for some time, even if absent for long at others? | `partiallyPeriodic` | [05](https://veenarage.github.io/atfpm/notebooks/05_partially_periodic_patterns.html) |
-| Which events happen at the same time of the day, day after day? | `segmentPeriodic` | [06](https://veenarage.github.io/atfpm/notebooks/06_segment_periodic_patterns.html) |
-| Which nearby places behave alike at the same time? | `georeferenced` | [07](https://veenarage.github.io/atfpm/notebooks/07_georeferenced_patterns.html) |
-| Which nearby places behave alike regularly? | `georeferencedPeriodic` | [08](https://veenarage.github.io/atfpm/notebooks/08_georeferenced_periodic_patterns.html) |
-| Which few items reach many rows without repeating each other? | `coverage` | [09](https://veenarage.github.io/atfpm/notebooks/09_coverage_patterns.html) |
+| Which items occur together often? | [`frequent`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/frequent.py) | [02](https://veenarage.github.io/atfpm/notebooks/02_frequent_patterns.html) |
+| Which items belong together, also if they are rare? | [`correlated`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/correlated.py) | [03](https://veenarage.github.io/atfpm/notebooks/03_correlated_patterns.html) |
+| Which items occur together regularly? | [`periodic`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/periodic.py) | [04](https://veenarage.github.io/atfpm/notebooks/04_periodic_patterns.html) |
+| Which are regular for some time, even if absent for long at others? | [`partiallyPeriodic`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/partiallyPeriodic.py) | [05](https://veenarage.github.io/atfpm/notebooks/05_partially_periodic_patterns.html) |
+| Which events happen at the same time of the day, day after day? | [`segmentPeriodic`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/segmentPeriodic.py) | [06](https://veenarage.github.io/atfpm/notebooks/06_segment_periodic_patterns.html) |
+| Which nearby places behave alike at the same time? | [`georeferenced`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/georeferenced.py) | [07](https://veenarage.github.io/atfpm/notebooks/07_georeferenced_patterns.html) |
+| Which nearby places behave alike regularly? | [`georeferencedPeriodic`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/georeferencedPeriodic.py) | [08](https://veenarage.github.io/atfpm/notebooks/08_georeferenced_periodic_patterns.html) |
+| Which few items reach many rows without repeating each other? | [`coverage`](https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/coverage.py) | [09](https://veenarage.github.io/atfpm/notebooks/09_coverage_patterns.html) |
+
+Each algorithm has a file in [`atfpm/patterns`](https://github.com/veenaRage/atfpm/tree/main/atfpm/patterns) with its definition, its
+pruning rules and an example. The compiled searches behind them are in
+[`atfpm/engine/kernels.py`](https://github.com/veenaRage/atfpm/blob/main/atfpm/engine/kernels.py): `searchRoots` for all patterns that are
+based on co-occurrence, and `coverRoots` for coverage patterns.
 
 <details><summary>Pictures of all algorithms</summary>
 
@@ -394,7 +399,7 @@ sensors or a daily cycle. The [notebook](https://veenarage.github.io/atfpm/noteb
 |---|---|
 | `atfpm.data` | the fuzzy database (transactional, temporal, segmented), neighbourhoods (files or distances), profile, public and synthetic data |
 | `atfpm.fuzzify` | membership functions, and conversion of tables and files of quantities |
-| `atfpm.patterns` | the pattern families by question: `occurrence`, `time`, `space`, `cover` |
+| `atfpm.patterns` | the pattern mining algorithms, one file for each, such as `frequent.py` |
 | `atfpm.engine` | the two searches (co-occurrence, coverage), top-k, exact arithmetic, results |
 | `atfpm.agent` | the agents, transfer learning, validation, experience, the server and its clients, and command line |
 | `atfpm.baselines`, `atfpm.visualise` | methods for ablation studies; figures and maps |
