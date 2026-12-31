@@ -1,8 +1,5 @@
-"""Patterns by how much of the database they cover together. Replaces FuzzyCMine."""
+"""Patterns by how much of the database they cover together. Every algorithm has a file of its own now; this one keeps earlier imports working."""
 
-from atfpm.engine.coverage import mineCoverage
-from atfpm.learning import shared
-
-coverage = shared("coverage")(mineCoverage)
+from atfpm.patterns.coverage import coverage
 
 __all__ = ["coverage"]

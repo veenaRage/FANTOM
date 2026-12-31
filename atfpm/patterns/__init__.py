@@ -1,9 +1,13 @@
-"""The pattern families, arranged by the question that they answer."""
+"""The pattern mining algorithms, one file for each. The searches behind them are in ``atfpm/engine/kernels.py``."""
 
-from atfpm.patterns.cover import coverage
-from atfpm.patterns.occurrence import correlated, frequent
-from atfpm.patterns.space import georeferenced, georeferencedPeriodic
-from atfpm.patterns.time import partiallyPeriodic, periodic, segmentPeriodic
+from atfpm.patterns.correlated import correlated
+from atfpm.patterns.coverage import coverage
+from atfpm.patterns.frequent import frequent
+from atfpm.patterns.georeferenced import georeferenced
+from atfpm.patterns.georeferencedPeriodic import georeferencedPeriodic
+from atfpm.patterns.partiallyPeriodic import partiallyPeriodic
+from atfpm.patterns.periodic import periodic
+from atfpm.patterns.segmentPeriodic import segmentPeriodic
 
 __all__ = ["correlated", "coverage", "frequent", "georeferenced", "georeferencedPeriodic", "partiallyPeriodic",
            "periodic", "segmentPeriodic"]

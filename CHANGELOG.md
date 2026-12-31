@@ -2,6 +2,11 @@
 
 Every push to `main` is released, and the last part of the version counts the commits. This file lists the changes by date.
 
+## 2026-12-31
+
+- Every algorithm has a file of its own in `atfpm/patterns`, with its definition, its pruning rules and an example. Earlier imports
+  such as `from atfpm.patterns.time import periodic` still work.
+
 ## 2026-12-29
 
 - `atfpm.setTransferLearning` decides for every mining function and the agents what they learn from, whether the statistics of a run
