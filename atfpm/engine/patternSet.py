@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from atfpm.engine.energy import Energy
 from atfpm.engine.fixedPoint import UNIT
 
 _ODD = np.uint64(0x9E3779B97F4A7C15)
@@ -40,11 +41,13 @@ class Rule(NamedTuple):
 
 class PatternSet:
     """Patterns with their measures. It is iterable, has a length, and ``result["a.Low", "b.High"]`` finds a pattern.
-    ``optional`` tells which optional features of the search were on, and ``execution`` its settings."""
+    ``optional`` tells which optional features of the search were on, ``execution`` its settings, ``runtime`` its seconds, and
+    ``energy`` its joules (see :class:`atfpm.engine.energy.Energy`)."""
 
-    def __init__(self, names, parent, label, measures, rows, runtime, valid=None, optional=None, execution=None):
+    def __init__(self, names, parent, label, measures, rows, runtime, valid=None, optional=None, execution=None,
+                 energy=None):
         self.rows, self.runtime, self.optional = rows, runtime, optional or {}
-        self.execution = execution or {}
+        self.execution, self.energy = execution or {}, energy or Energy()
         self._names, self._parent, self._label = names, parent, label
         self._records = np.arange(len(parent)) if valid is None else np.flatnonzero(valid)
         if "allConf" in measures:
@@ -60,7 +63,8 @@ class PatternSet:
         return len(self._records)
 
     def __repr__(self) -> str:
-        return f"PatternSet({len(self):,} patterns, measures: {', '.join(self._measures)}, {self.runtime:.3f} s)"
+        energy = "" if self.energy.joules is None else f", {self.energy}"
+        return f"PatternSet({len(self):,} patterns, measures: {', '.join(self._measures)}, {self.runtime:.3f} s{energy})"
 
     @property
     def measures(self) -> tuple[str, ...]:

@@ -16,6 +16,7 @@ import numpy as np
 from atfpm.data.database import FuzzyDatabase, Kind
 from atfpm.data.neighbours import Neighbours
 from atfpm.engine import kernels
+from atfpm.engine.energy import Meter
 from atfpm.engine.execution import JOINS, Execution, optionalFeatures
 from atfpm.engine.fixedPoint import UNIT, amount, duration, ratio
 from atfpm.engine.patternSet import PatternSet
@@ -126,7 +127,7 @@ def mine(database: FuzzyDatabase, minSup: int | float, *, minAllConf: float | No
     execution : Execution, optional
         Settings that change the runtime and the memory only; ``workers`` above takes precedence over its own.
     """
-    began = time.perf_counter()
+    meter, began = Meter(), time.perf_counter()
     for name, value in (("termsPerItem", termsPerItem), ("maxLength", maxLength), ("workers", workers),
                         ("maxPatterns", maxPatterns)):
         _positive(name, value)
@@ -194,4 +195,4 @@ def mine(database: FuzzyDatabase, minSup: int | float, *, minAllConf: float | No
                                 asdict(execution) | {"workers": workers})
     return PatternSet(tuple(database.names[x] for x in chosen), parent, label, measures, rows,
                       time.perf_counter() - began, optional=optional,
-                      execution=asdict(execution) | {"workers": workers})
+                      execution=asdict(execution) | {"workers": workers}, energy=meter.read())

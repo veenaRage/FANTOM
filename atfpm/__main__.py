@@ -53,6 +53,7 @@ def main(arguments=None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(found)
+    print(f"Energy: {found.energy}" + ("; see \"Energy\" in the README" if found.energy.joules is None else ""))
     print("Optional features " + describeOptional(found.optional))
     if output:
         found.save(output, sep)

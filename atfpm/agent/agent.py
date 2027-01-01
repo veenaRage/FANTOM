@@ -131,7 +131,8 @@ class Result:
             lines.append(f"Optional features {describeOptional(self.optional)}")
         if self.run and self.run["status"] == "ok":
             lines.append(f"Patterns: {self.run['patterns']} in {self.run['seconds']:.3f} s, peak memory "
-                         f"{self.run['peakMemoryMB']} MB")
+                         f"{self.run['peakMemoryMB']} MB"
+                         + ("" if self.run.get("energyJoule") is None else f", energy {self.run['energyJoule']:.3g} J"))
             lines.append("Validation: " + ("disabled" if self.validation is None else
                                            f"{self.validation['status']}, certificate {self.validation['certificate']}"))
         if self.report:

@@ -4,7 +4,6 @@ It loads the database once, reads one job per line from the standard input, and 
 a run can be stopped at a time or memory limit without harm to anything else, and its peak memory is its own.
 """
 
-import glob
 import json
 import os
 import resource
@@ -36,27 +35,6 @@ def peakMB() -> float:
         return next(int(line.split()[1]) / 1024 for line in file if line.startswith("VmHWM"))
 
 
-def energyCounters(root: str = "/sys/class/powercap") -> dict[str, tuple[int, int]]:
-    """The energy counters of the processors in microjoules, each with the value at which it starts again. Empty if this
-    computer has none or, as usual, only its administrator may read them."""
-    found = {}
-    for folder in glob.glob(os.path.join(root, "intel-rapl:*")):
-        try:
-            read = lambda name: open(os.path.join(folder, name)).read().strip()
-            if os.path.basename(folder).count(":") == 1 and read("name").startswith("package"):
-                found[folder] = int(read("energy_uj")), int(read("max_energy_range_uj"))
-        except (OSError, ValueError):
-            return {}
-    return found
-
-
-def energyJoule(before: dict, after: dict) -> float | None:
-    """The energy between two readings: that of the whole processors, other programs included. None if unknown."""
-    if not before or before.keys() != after.keys():
-        return None
-    return round(sum((after[k][0] - before[k][0]) % (before[k][1] + 1) for k in before) / 1e6, 3)
-
-
 def execute(job, database, neighbours, send):
     """In the fork: search, report the measurements, and then write the patterns."""
     try:
@@ -64,7 +42,6 @@ def execute(job, database, neighbours, send):
             file.write("5")                          # the peak memory starts again from here
     except OSError:
         pass
-    energy = energyCounters()
     before, base = resource.getrusage(resource.RUSAGE_SELF), residentMB()
     parameters, settings = dict(job["parameters"]), toExecution(job["execution"])
     limits = {"timeout": job.get("timeout"), "maxPatterns": job.get("maxPatterns") or 50_000_000}
@@ -83,7 +60,7 @@ def execute(job, database, neighbours, send):
     send({"status": "ok", "patterns": len(found), "seconds": found.runtime, "peakMemoryMB": round(peak, 1),
           "searchMemoryMB": round(max(peak - base, 0.1), 1),
           "cpuSeconds": after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime,
-          "energyJoule": energyJoule(energy, energyCounters()),
+          "energyJoule": found.energy.measured,
           "communicationMB": 0.0,                    # the threads share the memory; no data are sent
           "lengths": found.lengths(), "digest": found.digest()})
     if job.get("output"):

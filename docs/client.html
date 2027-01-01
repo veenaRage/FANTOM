@@ -55,7 +55,7 @@ atfpm-conf run my.conf -- python script.py</pre>
 <tr><td>Parameters</td><td>thresholds, the execution settings with the number of threads, and the limits of time and memory</td></tr>
 <tr><td>Decisions</td><td>who chose each value (you, the agent, or an experiment), what the agent recommended, and whether you accepted it</td></tr>
 <tr><td>Optional features</td><td>which were on and which were off</td></tr>
-<tr><td>Costs</td><td>runtime, CPU time, peak memory, memory of the search, data sent between workers, and energy if this computer lets ATFPM read it</td></tr>
+<tr><td>Costs</td><td>runtime, CPU time, peak memory, memory of the search, data sent between workers, and the energy of the run if this computer lets ATFPM measure it</td></tr>
 <tr><td>Outcome</td><td>success or the kind of failure, the number of patterns, and the verdict of the independent check</td></tr></table></div>
 <p>Never sent: rows, degrees, labels, file names, the patterns, your request in words, error messages, the time of the run, your name and the name of the computer. The task and the database get identifiers that are made with a secret on your computer.</p>
 <p>These facts can still reveal something, for example how large a dataset is or which processor you use. If even that is confidential, switch uploads off. As with every connection, the server sees your network address; it does not store it.</p>

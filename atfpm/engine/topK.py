@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from atfpm.data.database import FuzzyDatabase
+from atfpm.engine.energy import Meter
 from atfpm.engine.fixedPoint import UNIT
 from atfpm.engine.patternSet import PatternSet
 from atfpm.engine.search import MiningStopped, _positive, mine
@@ -21,7 +22,7 @@ def mineTopK(database: FuzzyDatabase, k: int, *, minLength: int = 1, timeout: fl
     The threshold is lowered until k patterns qualify. Every pattern above a threshold is found, so that the result is
     exact whichever thresholds were tried. A threshold that lets through very many patterns is abandoned early.
     """
-    began = time.perf_counter()
+    meter, began = Meter(), time.perf_counter()
     for name, value in (("k", k), ("minLength", minLength), ("maxPatterns", maxPatterns)):
         _positive(name, value)
     if "minSup" in constraints:
@@ -47,7 +48,7 @@ def mineTopK(database: FuzzyDatabase, k: int, *, minLength: int = 1, timeout: fl
             wanted = found.longerThan(minLength - 1)
             if len(wanted) >= k or share == least:
                 result = wanted.strongest(k)
-                result.runtime = time.perf_counter() - began
+                result.runtime, result.energy = time.perf_counter() - began, meter.read()       # of all searches
                 return result
             tooStrict = share
         if tooLoose is None:

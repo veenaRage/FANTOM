@@ -426,7 +426,8 @@ def shared(name: str):
                     _finish(began, name, database, parameters, neighbours, execution, result, limits, by, features)
                 raise
             result = {"status": "ok", "patterns": len(found), "seconds": found.runtime,
-                      "cpuSeconds": time.process_time() - cpu, "communicationMB": 0.0}
+                      "cpuSeconds": time.process_time() - cpu, "communicationMB": 0.0,
+                      "energyJoule": found.energy.measured}
             _finish(began, name, database, parameters, neighbours, found.execution, result, limits, by, features)
             return found
 

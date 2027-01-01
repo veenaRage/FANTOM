@@ -194,6 +194,34 @@ A file of neighbours holds an item and then its neighbours on every line, separa
 Always active, without a parameter: at most one term of an item per pattern, exact sums, all pruning techniques. Chosen
 from the data: the kind of database, the way in which two lists are joined, and the number of threads.
 
+## Energy
+
+Every result tells the energy of its search, whichever algorithm you use:
+
+```python
+found = patterns.periodic(database, 0.1, 24)
+found.energy.joules            # of this run, or None if it is unknown
+found.energy.source            # "measured", "estimated" or None
+found.energy.processorJoules   # of the whole processors meanwhile, other programs included
+```
+
+**Measured.** ATFPM reads the counters of the processors (RAPL: Linux, Intel and AMD). They count everything that runs on the
+computer, so that a run gets the part that equals its part of the CPU time of all programs. Memory and graphics cards are not
+included. Below about 0.1 s the value is inaccurate. On most computers only the administrator may read the counters. This lets the
+members of a group read them, also after a restart; replace `GROUP`:
+
+```
+echo 'z /sys/devices/virtual/powercap/intel-rapl/intel-rapl:*/energy_uj 0440 root GROUP' | sudo tee /etc/tmpfiles.d/atfpm-energy.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/atfpm-energy.conf
+```
+
+Choose a group of people you trust, since exact readings can reveal something about what other programs compute.
+
+**Estimated.** Without counters, set `ATFPM_CPU_WATTS` to the power of all processors together, such as the TDP in their data sheet. The
+energy is then the CPU time times the power of one thread, which is only a rough value. It is shown with the word "about".
+
+The experience keeps measured values only, in `energyJoule`. An estimate would add nothing, since `cpuSeconds` is kept.
+
 ## Agents and transfer learning
 
 ```python
@@ -248,7 +276,7 @@ direct call of `atfpm.mine` or a function of `atfpm.patterns` stores the same re
 | `family`, `parameters`, `execution`, `limits` | the kind of patterns, its thresholds, the execution settings with the number of threads, the limits |
 | `chosenBy`, `recommended`, `accepted` | who chose each value (user, agent or experiment), what the agent recommended, and whether the user agreed |
 | `optional` | which optional features were on and which off, such as `periodicity`, `multithreading` or `galloping` |
-| `seconds`, `cpuSeconds`, `peakMemoryMB`, `searchMemoryMB`, `communicationMB`, `energyJoule` | the costs; energy only if the computer lets ATFPM read its counter |
+| `seconds`, `cpuSeconds`, `peakMemoryMB`, `searchMemoryMB`, `communicationMB`, `energyJoule` | the costs; `energyJoule` only if it was [measured](#energy) |
 | `status`, `patterns`, `validation`, `digest` | success or kind of failure, number of patterns, verdict of the independent check, checksum of the result |
 | `task`, `source`, `user`, `algorithm`, `version`, `time`, `message` | checksums of the task and the database, and who ran it, when and how |
 
