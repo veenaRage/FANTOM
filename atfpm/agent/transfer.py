@@ -145,7 +145,7 @@ def _predict(forest, x):
     return each.mean(0), each.std(0)
 
 
-def _balance(groups) -> np.ndarray:
+def balance(groups) -> np.ndarray:
     """Every group counts the same, however many runs it has."""
     _, index, count = np.unique(np.array(groups), return_inverse=True, return_counts=True)
     return 1.0 / count[index]
@@ -196,6 +196,28 @@ class Stored:
 
     FORESTS: tuple = ()
 
+    members = ()                                     # models of other computers, see :mod:`atfpm.agent.models`
+
+    def novelty(self, target) -> float:
+        """The distance of a task from the nearest experience, be it that of this model or of another computer; more than
+        ``similarity.limit`` is unknown."""
+        from atfpm.agent.models import LIMIT
+        return min([self.similarity.novelty(target), *(m.novelty(target) / LIMIT * self.similarity.limit for m in self.members)])
+
+    def joined(self, part: str, task, x, own):
+        """Mean and deviation of the own prediction and those of other computers. Together these count at most as much as the
+        own one, unless only they know such tasks."""
+        found = [(weight, _predict(m.forests[part], x)) for m in self.members if (weight := m.weight(task)) > 0]
+        if not found:
+            return own
+        total = sum(weight for weight, _ in found)
+        known = self.similarity.knows(task[:self.similarity.vectors.shape[1]])
+        found = [(weight / max(total, 1.0) if known else weight, each) for weight, each in found] + ([(1.0, own)] if known else [])
+        total = sum(weight for weight, _ in found)
+        mean = sum(weight * m for weight, (m, _) in found) / total
+        square = sum(weight * (d**2 + m**2) for weight, (m, d) in found) / total
+        return mean, np.sqrt(np.maximum(square - mean**2, 0))
+
     def save(self, path, fingerprint: str) -> None:
         """Write the model; ``fingerprint`` identifies the runs from which it was trained."""
         arrays = {"fingerprint": np.array(fingerprint), "ready": np.array(self.ready)}
@@ -245,21 +267,24 @@ class ThresholdTransfer(Stored):
         self.model = forests["model"]
 
     def __init__(self, runs: list[dict], minTasks: int = 20):
-        seen = {}
-        for run in runs:
-            if usable(run) and run["patterns"] is not None and not run["features"]["coverage"]:
-                seen[run["task"]] = run
-        self.ready = len(seen) >= minTasks
+        x, y, groups = self.samples(runs)
+        self.ready = len(x) >= minTasks
         if self.ready:
-            tasks = list(seen.values())
-            x = [vector(run["features"]) for run in tasks]
             self.similarity = Similarity(x, limit=4.0)     # generous: a wrong curve costs runs, not correctness
-            self.model = _forest(x, [math.log10(1 + run["patterns"]) for run in tasks],
-                                 _balance([run["source"] for run in tasks]))
+            self.model = _forest(x, y, balance(groups))
+
+    @staticmethod
+    def samples(runs: list[dict]) -> tuple[list, list, list]:
+        """(features, log10 numbers of patterns, sources), one of each for every task."""
+        seen = {run["task"]: run for run in runs
+                if usable(run) and run["patterns"] is not None and not run["features"]["coverage"]}
+        return ([vector(run["features"]) for run in seen.values()], [math.log10(1 + run["patterns"]) for run in seen.values()],
+                [run["source"] for run in seen.values()])
 
     def curve(self, tasks: list[dict]) -> tuple[np.ndarray, np.ndarray]:
         """The predictions for one database at ascending thresholds; they never increase."""
-        mean, deviation = _predict(self.model, [vector(features) for features in tasks])
+        vectors = [vector(features) for features in tasks]
+        mean, deviation = self.joined("model", vectors[len(vectors) // 2], vectors, _predict(self.model, vectors))
         return (np.minimum.accumulate(mean) + np.maximum.accumulate(mean[::-1])[::-1]) / 2, deviation
 
 
@@ -333,20 +358,32 @@ class ExecutionTransfer(Stored):
 
     def __init__(self, runs: list[dict], minTasks: int = 10):
         self.reference = reference()
-        tasks: dict[str, list] = {}
+        x, y, groups, vectors, base = self.samples(runs)
+        self.ready = len(vectors) >= minTasks and all(x.values())
+        if self.ready:
+            self._machine = len(vectors[0]) - len(MACHINE)       # the features of the machine come last
+            self.similarity = Similarity([v[:self._machine] for v in vectors])
+            self.models = {c: _forest(x[c], y[c], balance(groups[c])) for c in self.COSTS}
+            self.seconds = _forest(*zip(*base))
+
+    @classmethod
+    def samples(cls, runs: list[dict]) -> tuple[dict, dict, dict, list, list]:
+        """For every cost the inputs, the logarithms of the relative costs and the sources; the features of the tasks that
+        compare settings; and for all tasks the features with the logarithm of the runtime."""
+        plain, tasks = reference(), {}
         for run in runs:
             if usable(run) and run["status"] in ("ok", "timeout", "memory"):
                 tasks.setdefault(run["task"], []).append(run)
-        x, y, groups = ({c: [] for c in self.COSTS} for _ in range(3))
+        x, y, groups = ({c: [] for c in cls.COSTS} for _ in range(3))
         vectors, base = [], []
         for members in tasks.values():
-            anchors = [r for r in members if r["execution"] == self.reference and r["status"] == "ok"]
+            anchors = [r for r in members if r["execution"] == plain and r["status"] == "ok"]
             if not anchors:
                 continue
             base.append((vector(anchors[0]["features"], ()), math.log(np.median([r["seconds"] for r in anchors]))))
             if len(members) == len(anchors):         # tells how long a task takes, but compares no settings
                 continue
-            measured = {c: [r[c] for r in anchors if r[c]] for c in self.COSTS}      # a direct call measures no memory
+            measured = {c: [r[c] for r in anchors if r[c]] for c in cls.COSTS}      # a direct call measures no memory
             anchor = {c: float(np.median(values)) for c, values in measured.items() if values}
             task = vector(anchors[0]["features"], ())
             vectors.append(task)
@@ -358,16 +395,11 @@ class ExecutionTransfer(Stored):
                     groups[c].append(run["source"])
                     # of a run that a limit stopped, only a lower bound of the cost is known: it counts as 3 times
                     y[c].append(math.log(run[c] / anchor[c]) if run["status"] == "ok" else math.log(3))
-        self.ready = len(vectors) >= minTasks and all(x.values())
-        if self.ready:
-            self._machine = len(vectors[0]) - len(MACHINE)       # the features of the machine come last
-            self.similarity = Similarity([v[:self._machine] for v in vectors])
-            self.models = {c: _forest(x[c], y[c], _balance(groups[c])) for c in self.COSTS}
-            self.seconds = _forest(*zip(*base))
+        return x, y, groups, vectors, base
 
     def knows(self, features: dict) -> bool:
         """Whether the experience has a similar task."""
-        return self.ready and self.similarity.knows(vector(features, ())[:self._machine])
+        return self.ready and self.novelty(vector(features)) <= self.similarity.limit
 
     def referenceSeconds(self, features: dict) -> float:
         """The predicted runtime of the reference setting."""
@@ -376,7 +408,8 @@ class ExecutionTransfer(Stored):
     def predict(self, features: dict, settings: list[dict], cost: str = "seconds"):
         """Mean and deviation of the log cost of each setting, relative to the reference."""
         task = vector(features, ())
-        return _predict(self.models[cost], [task + encode(s) for s in settings])
+        x = [task + encode(s) for s in settings]
+        return self.joined(cost, task, x, _predict(self.models[cost], x))
 
     def adapt(self, features: dict, settings: list[dict], observed: list[tuple[dict, float]], cost: str = "seconds"):
         """The prediction corrected by trial runs on the target: ``observed`` holds (setting, log ratio) pairs."""
@@ -417,4 +450,8 @@ def expectedImprovement(mean, deviation, best: float) -> np.ndarray:
 def pareto(costs) -> list[int]:
     """The indices of the points that no other point dominates (smaller is better)."""
     costs = np.asarray(costs, float)
+    if costs.ndim == 2 and costs.shape[1] == 2 and len(costs):       # one pass over the sorted points, without comparing all pairs
+        points, index = np.unique(costs, axis=0, return_inverse=True)
+        lowest = np.r_[np.inf, np.minimum.accumulate(points[:, 1])[:-1]]
+        return np.flatnonzero((points[:, 1] < lowest)[index.ravel()]).tolist()
     return [i for i, c in enumerate(costs) if not ((costs <= c).all(1) & (costs < c).any(1)).any()]

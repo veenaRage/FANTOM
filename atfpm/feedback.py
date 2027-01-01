@@ -18,16 +18,20 @@ FORM = "https://github.com/veenaRage/atfpm/issues/new"
 RATINGS = {5: "5 - very good", 4: "4 - good", 3: "3 - fair", 2: "2 - poor", 1: "1 - very poor"}
 
 
+def version() -> str:
+    """The version of ATFPM."""
+    try:
+        return metadata.version("atfpm")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def feedbackLink(text: str = "", rating: int | None = None) -> str:
     """The address of the form, filled in. It holds the versions of ATFPM, Python and the operating system."""
     if rating is not None and rating not in RATINGS:
         raise ValueError(f"rating={rating!r} must be a whole number from 1 to 5")
-    try:
-        version = metadata.version("atfpm")
-    except metadata.PackageNotFoundError:
-        version = "unknown"
     fields = {"template": "feedback.yml", "feedback": text[:4000],
-              "versions": f"atfpm {version}, Python {platform.python_version()}, {platform.system()}"}
+              "versions": f"atfpm {version()}, Python {platform.python_version()}, {platform.system()}"}
     if rating is not None:
         fields["rating"] = RATINGS[rating]
     return FORM + "?" + urllib.parse.urlencode({name: value for name, value in fields.items() if value})

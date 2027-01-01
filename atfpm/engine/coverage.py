@@ -6,6 +6,7 @@ import numpy as np
 
 from atfpm.data.database import FuzzyDatabase
 from atfpm.engine import kernels
+from atfpm.engine.energy import Meter
 from atfpm.engine.execution import optionalFeatures
 from atfpm.engine.fixedPoint import UNIT, amount, ratio
 from atfpm.engine.patternSet import PatternSet
@@ -21,7 +22,7 @@ def mineCoverage(database: FuzzyDatabase, minRF: float, minCS: float, maxOR: flo
     it by at most maxOR of its own support, and the coverage must reach minCS. ``maxLength``
     limits the number of labels, which makes the search much smaller.
     """
-    began = time.perf_counter()
+    meter, began = Meter(), time.perf_counter()
     for name, value in (("maxLength", maxLength), ("workers", workers), ("maxPatterns", maxPatterns)):
         _positive(name, value)
     if timeout is not None and not timeout > 0:
@@ -50,4 +51,5 @@ def mineCoverage(database: FuzzyDatabase, minRF: float, minCS: float, maxOR: flo
         parent, label, found = np.empty(0, np.int32), np.empty(0, np.int32), NO_STAMPS
     return PatternSet(tuple(database.names[x] for x in chosen), parent, label, {"coverage": found}, rows,
                       time.perf_counter() - began, found >= mass,
-                      optionalFeatures({"minRF": minRF, "maxLength": maxLength}, {"workers": workers}), {"workers": workers})
+                      optionalFeatures({"minRF": minRF, "maxLength": maxLength}, {"workers": workers}), {"workers": workers},
+                      meter.read())

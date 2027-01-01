@@ -199,7 +199,7 @@ class ConfigurationAgent:
 
     def refresh(self) -> None:
         """Read the experience again; the models are trained when they are needed."""
-        self.runs = self.experience.runs()
+        self.runs, self.members = self.experience.runs(), self.experience.members()
         self._thresholds = self._execution = None
 
     def _model(self, kind, name: str, force: bool = False):
@@ -220,8 +220,8 @@ class ConfigurationAgent:
     def train(self) -> None:
         """Read the experience, train both models now, and store them."""
         self.refresh()
-        self._thresholds = self._model(ThresholdTransfer, "thresholds.npz", True)
-        self._execution = self._model(ExecutionTransfer, "execution.npz", True)
+        self._model(ThresholdTransfer, "thresholds.npz", True)
+        self._model(ExecutionTransfer, "execution.npz", True)
 
     def declined(self, source: str, user: str | None) -> list[dict]:
         """The execution settings that this user replaced by others on this database."""
@@ -232,13 +232,17 @@ class ConfigurationAgent:
     @property
     def thresholds(self) -> ThresholdTransfer:
         """The model of the number of patterns."""
-        self._thresholds = self._thresholds or self._model(ThresholdTransfer, "thresholds.npz")
+        if self._thresholds is None:
+            self._thresholds = self._model(ThresholdTransfer, "thresholds.npz")
+            self._thresholds.members = [m for m in self.members if m.kind == "thresholds"]
         return self._thresholds
 
     @property
     def execution(self) -> ExecutionTransfer:
         """The model of the runtime and memory."""
-        self._execution = self._execution or self._model(ExecutionTransfer, "execution.npz")
+        if self._execution is None:
+            self._execution = self._model(ExecutionTransfer, "execution.npz")
+            self._execution.members = [m for m in self.members if m.kind == "execution"]
         return self._execution
 
     def settings(self, maxWorkers: int, family: str = "frequent") -> list[dict]:
@@ -263,7 +267,7 @@ class ConfigurationAgent:
         at = lambda x: scaled | {"minSup": min(1.0, float(x / rows))}
         pairs = meta.pairSupports(part, family, at(grid[0]), neighbours)
         tasks = [meta.features(part, family, at(x), neighbours, pairs) for x in grid]
-        novelty = min(self.thresholds.similarity.novelty(vector(task)) for task in tasks)
+        novelty = min(self.thresholds.novelty(vector(task)) for task in tasks)
         if novelty > self.thresholds.similarity.limit:
             return None, None, f"no earlier dataset is similar enough (novelty {novelty:.1f})"
         curve, _ = self.thresholds.curve(tasks)
@@ -290,17 +294,21 @@ class OptimizationAgent:
         return {"runtime": seconds, "memory": memory}.get(objective, (seconds + memory) / 2)
 
     def choose(self, found: dict, objective: str, maxWorkers: int, trial=None, trials: int = 6,
-               maxMemory: float | None = None, family: str = "frequent", without=()) -> dict:
-        """``trial(setting)`` runs a sample and returns its measurements, or None if it did not end in time."""
+               maxMemory: float | None = None, family: str = "frequent", without=(), shortest: float = 0) -> dict:
+        """``trial(setting)`` runs a sample and returns its measurements, or None if it did not end in time. A task that is
+        predicted to take less than ``shortest`` seconds keeps the default settings, since choosing would take longer."""
         transfer = self.configuration.execution
         safe = dict(reference())
         if not transfer.knows(found):
             return {"execution": safe, "origin": "default", "reason": "the experience has no similar task, so that the "
                     "default settings with one thread are used", "trials": [], "predictedSeconds": None}
+        base = transfer.referenceSeconds(found)
+        if base < shortest:
+            return {"execution": safe, "origin": "default", "trials": [], "predictedSeconds": base,
+                    "reason": "the run is too short for choosing settings to pay off"}
         options = [x for x in self.configuration.settings(maxWorkers, family) if x not in without] or [safe]
         seconds, spread = transfer.predict(found, options)
         memory, _ = transfer.predict(found, options, "searchMemoryMB")
-        base = transfer.referenceSeconds(found)
         observed, log, origin = [], [], "transfer"
         if trial is not None and base > self.payback:                  # a trial must be cheap compared with the run
             anchor = trial(safe)
@@ -338,7 +346,7 @@ class OptimizationAgent:
                     "reason": "chosen by the language model among the settings that transfer learning proposes: " + why}
         return {"execution": options[best], "origin": origin, "trials": log,
                 "predictedSeconds": base * math.exp(float(seconds[best])),
-                "reason": f"predicted: {math.exp(-float(seconds[best])):.2f} times as fast as the default settings, with "
+                "reason": f"predicted: {math.exp(-float(seconds[best])):.2f} times as fast as the default settings with one thread, and "
                           f"{math.exp(float(memory[best])):.2f} times their search memory",
                 "paretoFront": [{"execution": options[i], "relativeSeconds": round(math.exp(float(seconds[i])), 3),
                                  "relativeMemory": round(math.exp(float(memory[i])), 3)} for i in front[:10]]}

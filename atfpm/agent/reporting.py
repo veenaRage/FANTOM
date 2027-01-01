@@ -86,7 +86,7 @@ def write(experiment, result, description: dict, entries: dict, model=None):
               f"- {run['patterns']} patterns in {run['seconds']:.4g} s; peak memory {run['peakMemoryMB']} MB",
               f"- Patterns by length: {run['lengths']}", f"- Optional features {describeOptional(result.optional)}",
               "- Energy: " + ("not measured, since this computer does not let ATFPM read a counter" if run.get("energyJoule") is None
-                              else f"{run['energyJoule']} J by the whole processors, other programs included"), "", result.explanation, "",
+                              else f"{run['energyJoule']} J by this run: its part of what the processors used"), "", result.explanation, "",
               f"(Explanation: {result.explanationNote}.)", "", f"## Validation {cite('validation')}", ""]
     if result.validation is None:
         lines.append("Not validated, since the policy disables it.")

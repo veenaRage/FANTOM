@@ -28,8 +28,8 @@ PM2.5 reading of 52 µg/m³ can be *Unhealthy for sensitive groups* to the degre
 | You want to | Guide |
 |---|---|
 | use ATFPM on one computer, without a server | [Work alone](https://veenarage.github.io/atfpm/solo.html) |
-| receive the pooled model of a server, and share your runs or not | [Use a server](https://veenarage.github.io/atfpm/client.html), and [below](#sharing-what-was-learned) |
-| collect the runs of a group or of the public | [Run a server](https://veenarage.github.io/atfpm/server.html), and [below](#sharing-what-was-learned) |
+| receive the models of other computers, and share yours or not | [Use a server](https://veenarage.github.io/atfpm/client.html), and [below](#sharing-what-was-learned) |
+| collect the models of a group or of the public | [Run a server](https://veenarage.github.io/atfpm/server.html), and [below](#sharing-what-was-learned) |
 | see how each algorithm works, in pictures and animations | [Algorithms](https://veenarage.github.io/atfpm/algorithms.html) |
 | change ATFPM, or connect another program to it | [Develop](https://veenarage.github.io/atfpm/developer.html) |
 
@@ -194,6 +194,34 @@ A file of neighbours holds an item and then its neighbours on every line, separa
 Always active, without a parameter: at most one term of an item per pattern, exact sums, all pruning techniques. Chosen
 from the data: the kind of database, the way in which two lists are joined, and the number of threads.
 
+## Energy
+
+Every result tells the energy of its search, whichever algorithm you use:
+
+```python
+found = patterns.periodic(database, 0.1, 24)
+found.energy.joules            # of this run, or None if it is unknown
+found.energy.source            # "measured", "estimated" or None
+found.energy.processorJoules   # of the whole processors meanwhile, other programs included
+```
+
+**Measured.** ATFPM reads the counters of the processors (RAPL: Linux, Intel and AMD). They count everything that runs on the
+computer, so that a run gets the part that equals its part of the CPU time of all programs. Memory and graphics cards are not
+included. Below about 0.1 s the value is inaccurate. On most computers only the administrator may read the counters. This lets the
+members of a group read them, also after a restart; replace `GROUP`:
+
+```
+echo 'z /sys/devices/virtual/powercap/intel-rapl/intel-rapl:*/energy_uj 0440 root GROUP' | sudo tee /etc/tmpfiles.d/atfpm-energy.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/atfpm-energy.conf
+```
+
+Choose a group of people you trust, since exact readings can reveal something about what other programs compute.
+
+**Estimated.** Without counters, set `ATFPM_CPU_WATTS` to the power of all processors together, such as the TDP in their data sheet. The
+energy is then the CPU time times the power of one thread, which is only a rough value. It is shown with the word "about".
+
+The experience keeps measured values only, in `energyJoule`. An estimate would add nothing, since `cpuSeconds` is kept.
+
 ## Agents and transfer learning
 
 ```python
@@ -248,7 +276,7 @@ direct call of `atfpm.mine` or a function of `atfpm.patterns` stores the same re
 | `family`, `parameters`, `execution`, `limits` | the kind of patterns, its thresholds, the execution settings with the number of threads, the limits |
 | `chosenBy`, `recommended`, `accepted` | who chose each value (user, agent or experiment), what the agent recommended, and whether the user agreed |
 | `optional` | which optional features were on and which off, such as `periodicity`, `multithreading` or `galloping` |
-| `seconds`, `cpuSeconds`, `peakMemoryMB`, `searchMemoryMB`, `communicationMB`, `energyJoule` | the costs; energy only if the computer lets ATFPM read its counter |
+| `seconds`, `cpuSeconds`, `peakMemoryMB`, `searchMemoryMB`, `communicationMB`, `energyJoule` | the costs; `energyJoule` only if it was [measured](#energy) |
 | `status`, `patterns`, `validation`, `digest` | success or kind of failure, number of patterns, verdict of the independent check, checksum of the result |
 | `task`, `source`, `user`, `algorithm`, `version`, `time`, `message` | checksums of the task and the database, and who ran it, when and how |
 
@@ -258,7 +286,8 @@ direct call of `atfpm.mine` or a function of `atfpm.patterns` stores the same re
 | `server.json` | what the client remembers, such as the last run that was sent |
 | `thresholds.npz`, `execution.npz` | the trained models |
 | `partitions.json` | the membership functions that a person gave or approved |
-| `shared.jsonl.gz` | the model of a server, if you use one: runs of other computers |
+| `shared.models.gz` | the models of other computers, if you use a server |
+| `asked.json` | when ATFPM asks next for the permission or a rating |
 
 The runs that come with the package are in `atfpm/agent/experience.jsonl.gz`; they have only the features, the settings and the costs.
 
@@ -288,7 +317,8 @@ atfpm-tune --minSup 0.1 0.05 --algorithms frequent periodic --types transactiona
 
 One progress bar shows the creation of the databases, and another one the mining of each of them. If it is interrupted or its `--minutes` are over, the same command goes on where it stopped. Run it when the computer is otherwise
 idle, since the runtimes are measured. Afterwards `atfpm.recommend(database, minSup=0.1)` tells which settings to use for your
-data, and `atfpm.mine(database, 0.1, execution="auto")` uses them. Constraints such as `maxLength` change the patterns, so that they
+data, and `atfpm.mine(database, 0.1, execution="auto")` uses them, unless the run is predicted to take less than 0.2 s with one thread, so that
+choosing would cost more than it gains: then the call stays as it is. Constraints such as `maxLength` change the patterns, so that they
 are never set for you. In Python, use `atfpm.tuning.tune(atfpm.tuning.Options(datasets=8))`.
 
 **Modes.** `agent.learn(...)` runs a task with many settings to gain experience, `agent.recommend(...)` stops before the
@@ -321,10 +351,11 @@ import atfpm
 
 atfpm.setTransferLearning(
     model="latest+local",                                  # learn from the newest model of the server and from your own runs
-    statistics="server",                                   # keep the facts about every run here, and send them
+    statistics="server",                                   # keep the facts about every run here, and send the model they teach
     sendEvery="call",                                      # soon after every run, in the background
     server="https://atfpm.example.org",                    # or an IP address
-    autoConfigure=True)                                    # use the settings that were learned
+    autoConfigure=True,                                    # use the settings that were learned
+    collectData=False)                                     # True: also send anonymous facts about every run
 
 patterns = atfpm.patterns.periodic(database, minSup=0.1, maxPer=24)
 patterns = atfpm.mine(database, minSup=0.1, share=False)   # this run is neither kept nor sent
@@ -333,12 +364,13 @@ patterns = atfpm.mine(database, minSup=0.1, share=False)   # this run is neither
 | Argument | Values |
 |---|---|
 | `model` | `"available"`: what is on this computer; `"latest"`: the newest model of the server; `"latest+local"`: that and your own runs; `"none"` |
-| `statistics` | `"server"`: kept here and sent; `"local"`: only kept here; `"agents"`: only those of the agents are kept; `"none"` |
+| `statistics` | `"server"`: kept here, and the model that they teach is sent; `"local"`: only kept here; `"agents"`: only those of the agents are kept; `"none"` |
 | `sendEvery` | `"call"`, `"hour"`, `"day"`, or `"manual"`, which waits for `atfpm.syncTransferLearning()` |
 | `server` | URL, name or IP address; without a port, 8765 is used unless a URL is given |
 | `token`, `certificate`, `insecure` | for a private server; its own certificate; allow an unencrypted connection |
 | `refreshHours` | how often to look for a newer model (24) |
 | `autoConfigure` | choose the execution settings of every run; they change the runtime and the memory, never the patterns |
+| `collectData` | with `statistics="server"`: also send anonymous facts about every run. Only after a yes |
 
 **The configuration.** These settings are kept in a text file, `~/.config/atfpm/atfpm.conf`, which you can also edit. The program
 `atfpm-conf` (or `python -m atfpm.conf`) shows and changes it:
@@ -362,12 +394,31 @@ Colab. An error in recording or sending never stops a search, and recording take
 
 `atfpm.recommend(database, minSup=0.1)` returns the best execution setting with the reason, and how users of similar data set the
 optional constraints. A constraint changes the patterns, so that it is only shown and never applied. The models need
-`atfpm[agent]`; without it, the server is asked.
+`atfpm[agent]`; without it, the server is asked if you allow facts about runs to be sent.
 
 ### Sharing what was learned
 
-A server pools the runs of its clients, and every client trains on the pool. Uploads and downloads are separate: with uploads off, the
-updated model still arrives.
+**Models, not data.** Every computer trains small decision trees on its own runs and sends these. The server hands out the models of
+all computers together, and each computer combines them with its own. A model holds no run, row, name or checksum; each of its values is a
+mean of at least three runs, and it is only made from 20 tasks on. It is a summary, not a mathematical guarantee of anonymity. In a test on
+24 synthetic databases, three computers sent models: on databases that nobody had seen, the recommended settings were 1.86 times as fast as
+one thread, compared with 1.14 without exchange and 1.94 if all runs had been pooled.
+
+**Facts about runs need your permission.** With a yes, anonymous facts about every run are sent, too: the size and shape of the data,
+thresholds, settings, runtime, memory, energy and hardware. Without it, they stay on your computer. The server never hands them out.
+
+```
+atfpm-privacy                # read what it is about, and answer
+atfpm-privacy preview        # see exactly what would be sent
+atfpm-privacy no             # change your mind; or: yes
+atfpm-privacy ask off        # never ask after a task
+```
+
+ATFPM also asks by itself, at a random time after some days and only when a task is done: for this permission, at most three times, and now
+and then for a rating from 1 to 5. It asks only in a terminal with a person, and goes on after 30 seconds without an answer. A notebook shows
+a line instead. `ATFPM_ASK=off` switches the questions off.
+
+Uploads and downloads are separate: with uploads off, the updated models still arrive.
 
 | Mode | Command | Upload | Download |
 |---|---|---|---|
@@ -377,15 +428,14 @@ updated model still arrives.
 | alone | `python -m atfpm.agent.client mode isolated` | no | no |
 
 Before the first use, `python -m atfpm.agent.client connect https://atfpm.example.org` names the server and starts in the first mode.
-While connected, the agents and the mining functions upload after every run and download once a day. `python -m atfpm.agent.client preview --all` shows
-exactly what would be sent: the fields above without `user`, `time`, `message` and `digest`. Rows, labels, file names and patterns are
-never sent.
+While connected, a new model is sent after 10% more runs, at most once an hour, and the models of others are fetched once a day. The facts
+about runs are the fields above without `user`, `time`, `message` and `digest`. Rows, labels, file names and patterns are never sent.
 `ATFPM_UPLOAD=off` or `DO_NOT_TRACK=1` in the environment also switches uploads off.
 
 **The public server** is `https://everest.u-aizu.ac.jp/atfpm`, run by the authors at the University of Aizu. It is the default as long as you have
 decided nothing: the first run shows a notice that says what is shared and how to switch it off, and nothing is sent before the run
 after that notice. `atfpm.setTransferLearning("available", "local")` keeps everything on your computer, and
-`atfpm.setTransferLearning("latest", "local")` receives the model without sending anything.
+`atfpm.setTransferLearning("latest", "local")` receives the models without sending anything.
 
 A server for a group, with a token that its clients also put into `ATFPM_SERVER_TOKEN`:
 
@@ -399,7 +449,7 @@ It encrypts every run in `atfpm-data/pool.sqlite`. Keep a copy of its key, `~/.c
 the runs are lost. `--persist FOLDER` writes every upload to a second folder before it is confirmed, for hosts whose disk is emptied at a restart, and
 [`deploy/huggingface`](https://github.com/veenaRage/atfpm/tree/main/deploy/huggingface) puts such a server on Hugging Face (a PRO plan is
 needed). The [server guide](https://veenarage.github.io/atfpm/server.html) explains a server for everyone that runs continuously.
-Whether pooled runs of several users improve the recommendations has not been measured yet.
+Whether the models of many real users improve the recommendations has not been measured yet.
 
 ### Does the transfer help?
 
@@ -494,6 +544,7 @@ sensors or a daily cycle. The [notebook](https://veenarage.github.io/atfpm/noteb
 | `atfpm.engine` | the two searches (co-occurrence, coverage), top-k, exact arithmetic, results |
 | `atfpm.agent` | the agents, transfer learning, validation, experience, the server and its clients, and command line |
 | `atfpm.tuning` | the program `atfpm-tune`, which trains the transfer models on random databases |
+| `atfpm.privacy`, `atfpm.asking`, `atfpm.feedback` | the permission to send facts about runs; the questions after a task; the feedback form |
 | `atfpm.baselines`, `atfpm.visualise` | methods for ablation studies; figures and maps |
 
 An early experiment is in `prototype/`; it is not part of the package.

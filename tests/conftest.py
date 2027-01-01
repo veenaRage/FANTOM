@@ -13,6 +13,7 @@ def _isolated(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("ATFPM_CONF", raising=False)
     monkeypatch.setattr(client, "DEFAULT", None)     # the tests of the public server name one of their own
     monkeypatch.setenv("DO_NOT_TRACK", "1")          # for the programs that a test starts
+    monkeypatch.setenv("ATFPM_ASK", "off")           # nobody is there to answer
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("user")))
     monkeypatch.setattr(learning, "_exchange", learning._Exchange())
     yield

@@ -60,9 +60,10 @@ def train(folder=None, merge=(), exchange: bool = True, test: bool = False, say=
         try:
             client = Client(folder)
             if client.settings["connected"]:
-                sent, received = client.sync()
-                say(f"server ({client.mode}): {sent} runs sent, " + (
-                    "no new model" if received is None else f"a model of {received} runs received"))
+                found = client.sync()
+                say(f"server ({client.mode}): " + ("the model of this computer was sent, " if found["sentModel"] else "")
+                    + (f"facts about {found['sent']} runs were sent, " if client.collects else "")
+                    + ("no new models" if found["received"] is None else f"{found['received']} models received"))
         except (ServerError, OSError, ValueError) as error:
             say(f"server: skipped, {error}")
     agent = ConfigurationAgent(experience)

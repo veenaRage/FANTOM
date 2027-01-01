@@ -75,8 +75,10 @@ def _url(text):
 KEYS = {                                             # section -> name -> (reader, description)
     "client": {
         "model": (_choice(*MODELS), "learn from: available (this computer), latest (of the server), latest+local, none"),
-        "statistics": (_choice(*STATISTICS), "facts about runs: server (keep and send), local (keep), agents (keep only "
-                                             "those of the agents), none"),
+        "statistics": (_choice(*STATISTICS), "facts about runs: server (keep, and send the model they teach), local (keep), agents "
+                                             "(keep only those of the agents), none"),
+        "collectData": (_switch, "with statistics=server: also send anonymous facts about every run: true, false"),
+        "ask": (_switch, "ask now and then, after a task, for permission and for feedback: true, false"),
         "sendEvery": (_choice(*INTERVALS), "when they are sent: call, hour, day, manual"),
         "server": (_url, "address of the server, such as https://atfpm.example.org"),
         "certificate": (_text, "file with the certificate of a server that made its own"),
@@ -247,8 +249,9 @@ def inForce(folder=None) -> dict:
 
 
 # -- the client's view -------------------------------------------------------------------------------------------------------------
+PERSONAL = {("client", "collectData"), ("client", "ask")}             # answers that decide nothing about a server
 USER = ("url", "connected", "upload", "download", "cafile", "insecure", "record", "learnFrom", "sendEvery", "refreshHours",
-        "autoConfigure")
+        "autoConfigure", "collectData", "ask")
 
 
 def toClient(values: dict, before: dict, public: str | None = None) -> dict:
@@ -264,7 +267,8 @@ def toClient(values: dict, before: dict, public: str | None = None) -> dict:
     return {"url": url, "connected": upload or download, "upload": upload, "download": download, "cafile": get("certificate"),
             "insecure": bool(get("insecure")), "record": {"agents": None, "none": False}.get(get("statistics"), True),
             "learnFrom": get("model") if get("model") in ("latest", "none") else "latest+local",
-            "sendEvery": get("sendEvery"), "refreshHours": get("refreshHours"), "autoConfigure": get("autoConfigure")}
+            "sendEvery": get("sendEvery"), "refreshHours": get("refreshHours"), "autoConfigure": get("autoConfigure"),
+            "collectData": get("collectData"), "ask": get("ask")}
 
 
 def fromClient(settings: dict) -> dict:
@@ -274,5 +278,6 @@ def fromClient(settings: dict) -> dict:
              "statistics": "none" if record is False else "server" if connected and settings["upload"] else
              "local" if record or connected else "agents", "sendEvery": settings["sendEvery"], "server": settings["url"],
              "certificate": settings["cafile"], "insecure": settings["insecure"] or None,
-             "refreshHours": settings["refreshHours"], "autoConfigure": settings["autoConfigure"]}
+             "refreshHours": settings["refreshHours"], "autoConfigure": settings["autoConfigure"],
+             "collectData": settings["collectData"], "ask": settings["ask"]}
     return {("client", name): value for name, value in found.items() if value is not None}

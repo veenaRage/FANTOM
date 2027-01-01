@@ -1,4 +1,5 @@
-"""What a client and a server of transfer learning exchange: records of runs, reduced to plain facts and checked on both sides.
+"""What a client and a server exchange: models (see :mod:`atfpm.agent.models`) and, only if the user has given permission (see
+:mod:`atfpm.privacy`), records of runs, reduced to plain facts and checked on both sides.
 
 A record holds no rows, labels, file names, patterns, times or messages. The checksums that identify a task and a
 database are replaced by keyed ones, so that nobody else can recognise a database by them.
@@ -14,7 +15,7 @@ import sys
 from pathlib import Path
 
 from atfpm import conf
-from atfpm.agent.experience import COLUMNS, OWN
+from atfpm.agent.experience import OWN
 from atfpm.agent.features import NAMES
 from atfpm.agent.hardware import FIELDS as HARDWARE
 from atfpm.agent.hardware import plain
@@ -31,10 +32,13 @@ DEFAULTS = {                                         # what the file SETTINGS ho
     "url": None, "connected": False, "upload": False, "download": True, "sentUpTo": 0, "salt": None, "model": None,
     "cafile": None, "insecure": False, "decided": False, "identityOf": None, "pauseUntil": 0, "downloadAfter": 0, "uploadAfter": 0,
     "record": None,                                  # keep the runs of direct calls; None: while a server is connected
-    "learnFrom": "latest+local", "sendEvery": "call", "refreshHours": 24, "autoConfigure": False}
+    "learnFrom": "latest+local", "sendEvery": "call", "refreshHours": 24, "autoConfigure": False,
+    "collectData": None,                             # whether the user allows to send facts about runs; None: not answered yet
+    "ask": True, "modelFrom": 0, "modelRuns": 0, "modelAfter": 0, "modelKeys": []}        # the last model that was sent
 THRESHOLDS = {*COOCCURRENCE, *REQUIRED["coverage"]} - {"neighbours"}
-MODEL, SETTINGS = "shared.jsonl.gz", "server.json"
-LARGEST = 512 * 2**20                                # bytes of an unpacked model
+MODEL, SETTINGS = "shared.models.gz", "server.json"
+CONSENT = 1                                          # the version of the question that the user has answered with yes
+LARGEST = 64 * 2**20                                 # bytes of an answer of the server
 
 
 def anonymous(run: dict, salt: str) -> dict:
@@ -66,7 +70,8 @@ def readSettings(folder) -> dict:
         client = lambda values: {key: value for key, value in values.items() if key[0] == "client"}
         permanent, temporary = client(conf.read(path)) if path.exists() else {}, client(conf.temporary())
         if permanent:
-            found |= conf.toClient(permanent, _plain(found), clients.DEFAULT) | {"decided": found["decided"] or not found["connected"]}
+            found |= conf.toClient(permanent, _plain(found), clients.DEFAULT) | {
+                "decided": found["decided"] or not found["connected"] and bool(permanent.keys() - conf.PERSONAL)}
         found["temporary"] = bool(temporary)
         if temporary:
             url = found["url"]
@@ -83,7 +88,8 @@ def readSettings(folder) -> dict:
         return dict(DEFAULTS) | {"decided": True, "record": False, "temporary": False}
 
 
-REMEMBERED = ("sentUpTo", "salt", "model", "identityOf", "pauseUntil", "downloadAfter", "uploadAfter")
+REMEMBERED = ("sentUpTo", "salt", "model", "identityOf", "pauseUntil", "downloadAfter", "uploadAfter",
+              "modelFrom", "modelRuns", "modelAfter", "modelKeys")
 
 
 def _plain(state: dict) -> dict:
@@ -110,10 +116,10 @@ def reservation(folder) -> str | None:
     """The mark of a run that is made now: see ``reserved`` in :class:`atfpm.agent.experience.Experience`."""
     from atfpm.agent.client import uploadsForbidden
     settings = readSettings(folder)
-    sends = settings["connected"] and settings["upload"] and not uploadsForbidden()
+    shares = settings["connected"] and settings["upload"] and not uploadsForbidden()
     if settings["temporary"]:
-        return settings["url"] if sends else "temporary"
-    return None if sends else "kept"
+        return settings["url"] if shares and settings["collectData"] else "temporary"
+    return "kept" if not shares else None if settings["collectData"] else "model"
 
 
 def validFeatures(features) -> bool:
@@ -214,27 +220,23 @@ def valid(record) -> bool:
 
 
 def pack(lines) -> bytes:
-    """A model: one JSON record per line, compressed. The same records give the same bytes."""
+    """Records as one JSON object per line, compressed. The same records give the same bytes."""
     return gzip.compress("".join(line + "\n" for line in lines).encode(), 6, mtime=0)
 
 
 def unpack(data: bytes) -> list[dict]:
-    """The valid records of a model."""
-    import io
-    with gzip.open(io.BytesIO(data)) as file:
-        text = file.read(LARGEST + 1)
-    if len(text) > LARGEST:
-        raise ValueError("the model is too large")
-    return [record for record in map(json.loads, text.splitlines()) if valid(record)]
+    """The valid records of :func:`pack`."""
+    return [record for record in map(json.loads, gzip.decompress(data).splitlines()) if valid(record)]
 
 
-def downloaded(folder: Path, own: list[dict]) -> list[dict]:
-    """The runs of other computers in the model that was downloaded last; those of this computer are left out."""
+def downloaded(folder) -> list:
+    """The models of other computers that were downloaded last; those of this computer are left out."""
+    from atfpm.agent import models
     settings = readSettings(folder)
     path = placeOf(folder, settings) / MODEL
-    if not path.exists():
+    if settings["learnFrom"] == "none" or not path.exists():
         return []
-    salt = settings["salt"]                          # None: not connected, or the settings belong to another user
-    known = {key(anonymous(run, salt)) for run in own} if salt else set()
-    return [dict.fromkeys(COLUMNS) | record for record in unpack(path.read_bytes())
-            if key(record) not in known]
+    try:
+        return [models.member(given) for given in models.unpack(path.read_bytes()) if models.key(given) not in settings["modelKeys"]]
+    except (OSError, EOFError, ValueError):          # a damaged file; the next download replaces it
+        return []

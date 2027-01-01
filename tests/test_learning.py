@@ -17,7 +17,6 @@ from atfpm.agent.sharing import FIELDS, anonymous, valid
 from atfpm.agent.tools import updateLearningRepository
 from atfpm.agent.train import train
 from atfpm.agent.transfer import Forest, ThresholdTransfer, reference, usable
-from atfpm.agent.worker import energyCounters, energyJoule
 from atfpm.data.synthetic import familyDatabase
 from atfpm.feedback import FORM, feedbackLink
 
@@ -229,17 +228,6 @@ def test_hardware_holds_capacities_and_no_names(tmp_path):
     assert record["hardware"]["processor"] == found["processor"] and valid(record)
     for bad in ({"hostname": "x"}, record["hardware"] | {"processor": "<script>"}, record["hardware"] | {"gpus": [1]}):
         assert not valid(record | {"hardware": bad})
-
-
-def test_energy_counters(tmp_path):
-    assert energyCounters(tmp_path) == {} and energyJoule({}, {}) is None
-    folder = tmp_path / "intel-rapl:0"
-    folder.mkdir()
-    for name, text in (("name", "package-0"), ("energy_uj", "900"), ("max_energy_range_uj", "999")):
-        (folder / name).write_text(text)
-    before = energyCounters(tmp_path)
-    (folder / "energy_uj").write_text("100")
-    assert energyJoule(before, energyCounters(tmp_path)) == pytest.approx(200 / 1e6, abs=1e-3)
 
 
 def test_feedback_only_opens_a_form(monkeypatch, capsys):

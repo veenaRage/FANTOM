@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from atfpm import asking
 from atfpm.conf.files import writeSafely
 from atfpm.data.database import FuzzyDatabase, Kind
 from atfpm.data.neighbours import Neighbours
@@ -549,14 +550,14 @@ def _finish(options, plan, datasets, store, configuration, new, complete, output
         write(rows(tuned, names), output)
     found = effects(tuned)
     if found:
-        say("On average, compared with the default value of a setting:")
+        say("On average, compared with the default value of a setting, which is one thread for the workers:")
         for word, holds in (("use", lambda x: x >= 1.05), ("avoid", lambda x: x <= 1 / 1.05), ("no matter", lambda x: 1 / 1.05 < x < 1.05)):
             if chosen := sorted((name for name in found if holds(found[name])), key=lambda x: -found[x]):
                 say(f"  {word + ':':10} " + ", ".join(f"{name} ({found[name]:.2f}x)" for name in chosen))
     verdict = check(configuration.runs, tuned) if test else None
     if verdict:
         say(f"Check on databases that the model had not seen ({verdict['tasks']} tasks of at least {SHORT} s). Speed compared with "
-            f"the default settings:\n  recommended before this tuning {verdict['before']:.2f}x, now {verdict['after']:.2f}x, and the best "
+            f"the default settings with one thread:\n  recommended before this tuning {verdict['before']:.2f}x, now {verdict['after']:.2f}x, and the best "
             f"measured settings {verdict['best']:.2f}x; {verdict['worse']} recommendations were more than 10% slower than the default")
     elif test:
         say("The recommendations could not be checked: this needs at least four databases and runs that are not too short.")
@@ -566,6 +567,7 @@ def _finish(options, plan, datasets, store, configuration, new, complete, output
         Client(timeout=10).afterExperiment()         # as after every experiment, if the user shares statistics
     except (OSError, ValueError):
         pass
+    asking.done()
     return {"datasets": len(plan["datasets"]), "planned": len(datasets), "runs": len(tuned), "newRuns": new,
             "failed": sum(run["status"] != "ok" for run in tuned), "complete": complete, "effects": found, "check": verdict,
             "workers": plan["workers"], "experience": str(store.path)}

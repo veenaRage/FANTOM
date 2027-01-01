@@ -1,15 +1,16 @@
-"""The server of transfer learning: it collects the runs of its clients, and hands out the pooled model.
+"""The server of transfer learning: it collects the models of its clients, and hands them out together.
 
     python -m atfpm.agent.server --folder data                                        only for this computer
     python -m atfpm.agent.server --folder data --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem     for a group
     python -m atfpm.agent.server --folder data --public --behind-proxy                for everyone, behind a proxy with https
-    python -m atfpm.agent.server --folder data --export model                         only write the model to a file
+    python -m atfpm.agent.server --folder data --export model                         only write the models to a file
 
 A group shares a token: the server and the clients read it from the environment variable ATFPM_SERVER_TOKEN. It is
 compulsory if other computers can reach the server, except with ``--public``, which limits the uploads of each address.
 
-``GET /status``, ``GET /model``, ``POST /runs`` and ``POST /recommend`` are its addresses. The last one takes the numbers that
-describe a task, and answers with the execution setting that the pooled runs recommend.
+``GET /status``, ``GET /models``, ``POST /models``, ``POST /runs``, ``POST /recommend`` and ``POST /rating`` are its addresses. Facts about
+single runs are only accepted with the permission of the user. They are never handed out: the server trains a model on them, and hands
+out that. ``/recommend`` takes the numbers that describe a task, and answers with the execution setting that all this recommends.
 
 On a host whose disk is emptied at every start, such as a Space of Hugging Face, ``--persist`` names a folder that stays. Every
 upload is written there before it is confirmed, and is read again at the next start, as are the trained models.
@@ -24,6 +25,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import ssl
@@ -35,12 +37,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from atfpm import conf
+from atfpm.agent import models
 from atfpm.agent.schema import REQUIRED
-from atfpm.agent.sharing import key, pack, unpack, valid, validFeatures, writeSafely
+from atfpm.agent.sharing import CONSENT, _identifier, key, pack, unpack, valid, validFeatures, writeSafely
 from atfpm.conf import isLocal
 
 TOKEN, SECRET = "ATFPM_SERVER_TOKEN", "ATFPM_SERVER_KEY"
 MOST, LONGEST = 2000, 16 * 2**20                     # runs and bytes of one upload
+SENDERS, KEPT = 40, 1000                             # so many of the newest models are handed out, and kept
 PARTS = 200                                          # so many files of uploads are joined at a start
 
 
@@ -64,14 +68,15 @@ class Pool:
     """The runs of all clients in an SQLite file, each encrypted (AES with a check of integrity). Equal records are kept once.
 
     capacity : no more runs than this are stored.
-    newest : the model holds this many runs, the newest ones, since every client trains with all of them.
+    newest : the model of the server learns from so many runs, the newest ones.
+    pause : seconds between two trainings of this model, which is also the time until a new model of a client is handed out.
     persist : a folder that survives a restart if ``folder`` does not. Every upload becomes one file there, which is written
         as a whole and never changed, so that any kind of storage will do.
     """
 
-    def __init__(self, folder, secret: bytes, capacity: int = 1_000_000, newest: int = 20_000, persist=None):
+    def __init__(self, folder, secret: bytes, capacity: int = 1_000_000, newest: int = 20_000, persist=None, pause: float = 0):
         from cryptography.fernet import Fernet, InvalidToken
-        self.capacity, self.newest, self._secret = capacity, newest, secret
+        self.capacity, self.newest, self.pause, self._secret = capacity, newest, pause, secret
         try:
             self._cipher = Fernet(secret)
         except ValueError as error:
@@ -79,6 +84,7 @@ class Pool:
         self.path = Path(folder) / "pool.sqlite"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock, self._writing, self._state, self._model = threading.Lock(), threading.Lock(), None, (b"", "")
+        self._shared, self._sharedState, self._sharedAt, self._training = None, None, 0.0, threading.Lock()
         with self._open() as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, key TEXT UNIQUE, record BLOB)")
             connection.execute("CREATE TABLE IF NOT EXISTS proof (value BLOB)")
@@ -171,8 +177,73 @@ class Pool:
             stored = len(rows)
         return {"stored": stored, "known": len(good) - stored, "rejected": rejected} | ({"full": full} if full else {})
 
+    # -- the models of the clients --------------------------------------------------------------------------------------------
+    @property
+    def _place(self) -> Path:
+        return (self.persist or self.path.parent) / "models"
+
+    def _files(self) -> list[Path]:
+        """The models of the clients, the newest first."""
+        found = []
+        for path in self._place.glob("*.enc"):
+            with contextlib.suppress(OSError):       # removed meanwhile
+                found.append((-path.stat().st_mtime_ns, path.name, path))
+        return [path for *_, path in sorted(found)]
+
+    def addModel(self, sender: str, members: list[dict]) -> None:
+        """Keep the models of a client instead of its earlier ones."""
+        with self._writing:
+            writeSafely(self._place / f"{sender}.enc", self._cipher.encrypt(json.dumps(members).encode()))
+            for path in self._files()[KEPT:]:
+                path.unlink(missing_ok=True)
+
+    def senders(self) -> int:
+        """The number of clients whose models are kept."""
+        return len(self._files())
+
+    def members(self) -> list[dict]:
+        """The newest models of the clients, in an order that tells nothing about them."""
+        from cryptography.fernet import InvalidToken
+        found = []
+        for path in self._files()[:SENDERS]:
+            with contextlib.suppress(OSError, ValueError, InvalidToken):
+                found += json.loads(self._cipher.decrypt(path.read_bytes()))
+        return sorted(found, key=models.key)
+
+    def version(self) -> str:
+        """Changes with the runs and the models."""
+        state = [self.collected()[1], *(f"{path.name}{path.stat().st_mtime_ns}" for path in self._files()[:SENDERS])]
+        return hashlib.sha256(json.dumps(state).encode()).hexdigest()[:16]
+
     def model(self) -> tuple[bytes, str]:
-        """The packed records and their version; packed again only after a change."""
+        """What is handed out, and its version: the models of the clients, and that of the server, which learns from the runs."""
+        with self._training:
+            state = self.version()
+            if self._shared is None or state != self._sharedState and time.monotonic() >= self._sharedAt + self.pause:
+                own = []
+                if records := unpack(self.collected()[0]):
+                    with contextlib.suppress(ImportError):       # without scikit-learn only those of the clients
+                        own = models.train(records)
+                data = models.pack(own + self.members())
+                self._shared, self._sharedState = (data, hashlib.sha256(data).hexdigest()[:16]), state
+                self._sharedAt = time.monotonic()
+            return self._shared
+
+    # -- ratings ---------------------------------------------------------------------------------------------------------------
+    def rate(self, rating: int, version: str) -> None:
+        """Count a rating of a version of ATFPM."""
+        with self._writing:
+            found = self.ratings()
+            counts = found.setdefault(version if version in found or len(found) < 1000 else "other", {})
+            counts[str(rating)] = counts.get(str(rating), 0) + 1
+            self.store("ratings", json.dumps(found).encode())
+
+    def ratings(self) -> dict[str, dict[str, int]]:
+        """version -> rating -> how often it was given"""
+        return json.loads(self.stored("ratings") or b"{}")
+
+    def collected(self) -> tuple[bytes, str]:
+        """The packed records and their version; packed again only after a change. They are not handed out."""
         with self._lock:
             with self._open() as connection:
                 state = connection.execute("SELECT count(*), max(id) FROM runs").fetchone()
@@ -206,10 +277,14 @@ class Adviser:
         from atfpm.agent.experience import COLUMNS, allPackaged
         return allPackaged() + [dict.fromkeys(COLUMNS) | record for record in unpack(self._data)]
 
+    def members(self) -> list:
+        """The models of the clients."""
+        return [models.member(given) for given in self.pool.members()]
+
     def refresh(self) -> bool:
-        """Train the models if runs have arrived; those that are stored are used if they fit."""
+        """Train the models if runs or models have arrived; those that are stored are used if they fit."""
         from atfpm.agent.agents import ConfigurationAgent
-        self._data, version = self.pool.model()
+        self._data, version = self.pool.collected()[0], self.pool.version()
         if version == self._version:
             return False
         for name in self.NAMES if self._agent is None else ():
@@ -264,13 +339,14 @@ class Adviser:
 
 PAGE = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>ATFPM transfer-learning server</title><body style="font:16px/1.6 system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem">
-<h1>ATFPM transfer-learning server</h1><p>It holds {runs} runs of fuzzy pattern mining: facts such as the size of the data, the
-thresholds, the runtime and the memory. It never receives rows, labels, file names or patterns.</p>
+<h1>ATFPM transfer-learning server</h1><p>It holds the models of {models} computers, and facts about {runs} runs of fuzzy pattern mining
+whose users have allowed it: the size of the data, the thresholds, the runtime and the memory. It hands out models only, and it never
+receives rows, labels, file names or patterns.</p>
 <p>Uploads are {uploads}. See <a href="https://github.com/veenaRage/atfpm">ATFPM</a> for how to use it.</p></body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
-    """``GET /``, ``GET /status``, ``GET /model``, ``POST /runs`` and ``POST /recommend``."""
+    """``GET`` for /, /status and /models; ``POST`` for /models, /runs, /recommend and /rating."""
 
     timeout = 30
     server_version, sys_version = "atfpm", ""
@@ -304,29 +380,30 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        """Hand out the model, or a summary of it."""
+        """Hand out the models, or a summary."""
         if self.path.partition("?")[0] == "/" and not self.server.token:
-            page = PAGE.replace("{runs}", f"{self.server.pool.size():,}").replace(
+            page = PAGE.replace("{runs}", f"{self.server.pool.size():,}").replace("{models}", f"{self.server.pool.senders():,}").replace(
                 "{uploads}", "on" if self.server.uploads else "off")
             return self._answer(200, page.encode(), "text/html; charset=utf-8")
         if not self._allowed():
             return
-        if self.path not in ("/model", "/status"):
+        if self.path not in ("/models", "/status"):
             return self._json(404, {"error": "unknown address"})
         data, version = self.server.pool.model()
         if self.path == "/status":
-            self._json(200, {"runs": self.server.pool.size(), "model": version, "uploads": self.server.uploads})
+            self._json(200, {"runs": self.server.pool.size(), "senders": self.server.pool.senders(), "model": version,
+                             "uploads": self.server.uploads, "ratings": self.server.pool.ratings()})
         elif self.headers.get("If-None-Match") == f'"{version}"':
             self._answer(304, ETag=f'"{version}"')
         else:
             self._answer(200, data, "application/gzip", ETag=f'"{version}"')
 
     def do_POST(self):
-        """Accept runs, if the server takes uploads."""
+        """Accept models, runs and ratings, if the server takes uploads, and answer questions."""
         if not self._allowed():
             return
         asked = self.path == "/recommend"
-        if self.path != "/runs" and not asked:
+        if self.path not in ("/runs", "/models", "/rating") and not asked:
             return self._json(404, {"error": "unknown address"})
         if not asked and not self.server.uploads:
             return self._json(403, {"error": "this server accepts no uploads"})
@@ -338,17 +415,42 @@ class Handler(BaseHTTPRequestHandler):
         if asked:
             return self._recommend(int(length))
         try:
-            runs = json.loads(self.rfile.read(int(length)))["runs"]
-            if not isinstance(runs, list) or len(runs) > MOST:
-                raise ValueError
+            given = json.loads(self.rfile.read(int(length)))
+            store = {"/runs": self._runs, "/models": self._models, "/rating": self._rating}[self.path](given)
+        except PermissionError as error:
+            return self._json(403, {"error": str(error)})
         except (ValueError, KeyError, TypeError, RecursionError):
-            return self._json(400, {"error": f"expected at most {MOST} runs"})
+            return self._json(400, {"error": {"/runs": f"expected at most {MOST} runs", "/models": "expected correct models and their sender",
+                                              "/rating": "expected a rating from 1 to 5 and a version"}[self.path]})
         try:
-            answer = self.server.pool.add(runs)
-        except (OSError, sqlite3.Error) as error:    # the client keeps the runs and sends them again
+            answer = store()
+        except (OSError, sqlite3.Error) as error:    # the client sends it again
             print(f"error: storing: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
-            return self._json(503, {"error": "the runs could not be stored; try again later"})
-        self._json(200, answer)
+            return self._json(503, {"error": "it could not be stored; try again later"})
+        self._json(200, answer or {"stored": 1})
+
+    def _runs(self, given):
+        """What stores facts about runs. Versions that did not ask the user do not name a permission."""
+        runs = given["runs"]
+        if not isinstance(runs, list) or len(runs) > MOST:
+            raise ValueError
+        if given.get("consent") != CONSENT:
+            raise PermissionError("facts about runs need the permission of the user; please update ATFPM")
+        return lambda: self.server.pool.add(runs)
+
+    def _models(self, given):
+        sender, members = given["sender"], given["members"]
+        if not _identifier(sender) or not isinstance(members, list) or not 1 <= len(members) <= len(models.KINDS) \
+                or len({models.member(m).kind for m in members}) < len(members):
+            raise ValueError
+        return lambda: self.server.pool.addModel(sender, members)
+
+    def _rating(self, given):
+        rating, version = given["rating"], given["version"]
+        if given.keys() != {"rating", "version"} or type(rating) is not int or not 1 <= rating <= 5 \
+                or not re.fullmatch(r"[0-9A-Za-z.+]{1,30}", version):
+            raise ValueError
+        return lambda: self.server.pool.rate(rating, version)
 
     def _recommend(self, length: int):
         try:
@@ -421,13 +523,13 @@ def main(arguments=None) -> int:
     parser.add_argument("--folder", default="atfpm-server", help="where the runs are kept (default: %(default)s)")
     parser.add_argument("--host", default="127.0.0.1", help="address to listen to; 0.0.0.0 for all (default: %(default)s)")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--no-uploads", action="store_true", help="hand out the model, but accept no runs")
+    parser.add_argument("--no-uploads", action="store_true", help="hand out the models, but accept nothing")
     parser.add_argument("--public", action="store_true", help="everyone may take part, without a token")
     parser.add_argument("--behind-proxy", action="store_true", help="a proxy names the client in X-Forwarded-For")
     parser.add_argument("--key-file", default="~/.config/atfpm/server.key", help="key of the stored runs (default: %(default)s)")
     parser.add_argument("--tls-cert", metavar="FILE", help="certificate, for https")
     parser.add_argument("--tls-key", metavar="FILE", help="private key of the certificate")
-    parser.add_argument("--export", metavar="FILE", help="write the model to a file and end, e.g. for a static website")
+    parser.add_argument("--export", metavar="FILE", help="write the models to a file and end, e.g. for a static website")
     parser.add_argument("--persist", metavar="FOLDER", help="a folder that survives a restart, if that of --folder does not")
     parser.add_argument("--hourly", type=int, default=120, help="uploads per hour from one address (default: %(default)s)")
     parser.add_argument("--no-recommendations", action="store_true", help="train no models and answer no /recommend")
@@ -441,10 +543,10 @@ def main(arguments=None) -> int:
         return 1
     options = parser.parse_args(arguments)
     try:
-        pool = Pool(options.folder, secretKey(options.key_file, options.folder), persist=options.persist)
+        pool = Pool(options.folder, secretKey(options.key_file, options.folder), persist=options.persist, pause=600)
         if options.export:
             writeSafely(Path(options.export), pool.model()[0], 0o644)
-            print(f"wrote the model to {options.export}")
+            print(f"wrote the models to {options.export}")
             return 0
         server = Server(pool, options.host, options.port, os.environ.get(TOKEN), not options.no_uploads, options.tls_cert,
                         options.tls_key, options.public, options.behind_proxy, options.hourly,
