@@ -66,12 +66,13 @@ def test_nothing_is_kept_or_sent_before_a_decision():
     assert len(atfpm.mine(DATABASE, 0.1))
     assert not (home() / "experience.sqlite").exists() and not (home() / SETTINGS).exists()
     assert atfpm.transferLearning() == {"model": "available", "statistics": "agents", "sendEvery": "call", "server": None,
-                                        "refreshHours": 24, "autoConfigure": False, "temporary": False}
+                                        "refreshHours": 24, "autoConfigure": False, "collectData": None,
+                                        "temporary": False}
 
 
 def test_every_algorithm_reports_under_its_name(start):
     server, url = start()
-    assert atfpm.setTransferLearning(server=url)["statistics"] == "server"
+    assert atfpm.setTransferLearning(server=url, collectData=True)["statistics"] == "server"
     near = Neighbours({item: set(DATABASE.itemNames) - {item} for item in DATABASE.itemNames})
     segmented = randomDatabase(60, 4, seed=1)
     object.__setattr__(segmented, "kind", atfpm.Kind.segmented)
@@ -89,7 +90,7 @@ def test_every_algorithm_reports_under_its_name(start):
     for call in calls.values():
         call()
     flush()
-    records = unpack(server.pool.model()[0])
+    records = unpack(server.pool.collected()[0])
     assert {record["algorithmName"] for record in records} == set(calls)
     assert {r["algorithmName"]: r["family"] for r in records if r["algorithmName"] in patterns.__all__} == {
         name: name for name in patterns.__all__}
@@ -129,7 +130,7 @@ def test_only_a_learned_setting_replaces_that_of_the_call(monkeypatch, origin, u
 @pytest.mark.parametrize("statistics, kept, sent", [("server", 1, 1), ("local", 1, 0), ("none", 0, 0)])
 def test_where_the_statistics_go(start, statistics, kept, sent):
     server, url = start()
-    settings = atfpm.setTransferLearning("latest+local", statistics, server=url)
+    settings = atfpm.setTransferLearning("latest+local", statistics, server=url, collectData=True)
     assert settings["statistics"] == statistics and settings["model"] == "latest+local"
     atfpm.mine(DATABASE, 0.1)
     atfpm.mine(DATABASE, 0.1, share=False)
@@ -139,10 +140,10 @@ def test_where_the_statistics_go(start, statistics, kept, sent):
 
 def test_sending_can_wait(start):
     server, url = start()
-    atfpm.setTransferLearning(server=url, sendEvery="manual")
+    atfpm.setTransferLearning(server=url, sendEvery="manual", collectData=True)
     atfpm.mine(DATABASE, 0.1)
     flush()
-    assert server.pool.size() == 0 and atfpm.syncTransferLearning() == {"sent": 1, "model": "1 runs"}
+    assert server.pool.size() == 0 and atfpm.syncTransferLearning() == {"sent": 1, "sentModel": False, "received": None}
     client = Client()
     client._save(sendEvery="hour", uploadAfter=0)
     for expected in (1, 1):                          # the second upload is not due
@@ -196,7 +197,7 @@ def test_the_public_server_needs_a_notice_and_respects_the_environment(start, mo
     assert "upload off" in capsys.readouterr().err and not (home() / "experience.sqlite").exists() or not own()
     atfpm.mine(DATABASE, 0.1)
     flush()
-    assert not capsys.readouterr().err and server.pool.size() == 1
+    assert not capsys.readouterr().err and server.pool.size() == 0 and len(own()) == 1     # kept, but no facts without permission
 
 
 def test_the_server_of_the_environment_is_used_without_a_notice(start, monkeypatch, capsys):
@@ -204,7 +205,7 @@ def test_the_server_of_the_environment_is_used_without_a_notice(start, monkeypat
     monkeypatch.setenv(clients.ADDRESS, url)
     atfpm.mine(DATABASE, 0.1)
     flush()
-    assert not capsys.readouterr().err and server.pool.size() == 1
+    assert not capsys.readouterr().err and len(own()) == 1 and server.pool.size() == 0
 
 
 def test_errors_never_reach_the_caller(monkeypatch, capsys):
@@ -242,16 +243,16 @@ def test_the_signature_and_the_description_stay():
 def test_the_runs_survive_the_loss_of_the_disk(tmp_path, start):
     stays = tmp_path / "stays"
     server, url = start("first", persist=stays)
-    atfpm.setTransferLearning(server=url)
+    atfpm.setTransferLearning(server=url, collectData=True)
     for minSup in (0.1, 0.2, 0.3):
         atfpm.mine(DATABASE, minSup)
         Client().upload()
-    model = server.pool.model()[0]
+    model = server.pool.collected()[0]
     assert server.pool.size() == 3 and len(list((stays / "runs").iterdir())) == 3
     assert not any(b"minSup" in path.read_bytes() for path in (stays / "runs").iterdir())
     shutil.rmtree(tmp_path / "first")
     again = Pool(tmp_path / "second", KEY, persist=stays)
-    assert again.model()[0] == model
+    assert again.collected()[0] == model
     file = sorted((stays / "runs").iterdir())[0]
     file.write_text(file.read_text()[:50])           # a file that was cut off costs only its own runs
     assert Pool(tmp_path / "third", KEY, persist=stays).size() == 2
@@ -269,12 +270,12 @@ def test_many_files_are_joined_without_loss(tmp_path, monkeypatch):
         pool.add([record])
     files = lambda: len(list((tmp_path / "stays" / "runs").iterdir()))
     assert files() == 4 and Pool(tmp_path / "b", KEY, persist=tmp_path / "stays").size() == 4
-    assert files() == 1 and Pool(tmp_path / "c", KEY, persist=tmp_path / "stays").model() == pool.model()
+    assert files() == 1 and Pool(tmp_path / "c", KEY, persist=tmp_path / "stays").collected() == pool.collected()
 
 
 def test_a_failing_store_loses_nothing(tmp_path, start, monkeypatch):
     server, url = start(persist=tmp_path / "stays")
-    atfpm.setTransferLearning(server=url, sendEvery="manual")
+    atfpm.setTransferLearning(server=url, sendEvery="manual", collectData=True)
     atfpm.mine(DATABASE, 0.1)
     keep = server.pool._keep
     monkeypatch.setattr(server.pool, "_keep", lambda rows: (_ for _ in ()).throw(OSError("full")))
@@ -289,6 +290,7 @@ def test_the_server_recommends_and_keeps_its_models(tmp_path, start, monkeypatch
     server, url = start(adviser=True, persist=tmp_path / "stays")
     client = Client()
     client.connect(url)
+    client.allowCollection(True)
     found = features(DATABASE, "frequent", {"minSup": 0.1})
     with pytest.raises(ServerError, match="not trained"):
         client.recommend(found, "frequent", 4)
@@ -306,7 +308,7 @@ def test_the_server_recommends_and_keeps_its_models(tmp_path, start, monkeypatch
         with pytest.raises(urllib.error.HTTPError, match="400"):
             urllib.request.urlopen(urllib.request.Request(url + "/recommend", json.dumps(wrong).encode()), timeout=10)
     client.allowUpload(False)
-    with pytest.raises(ServerError, match="uploads are off"):
+    with pytest.raises(ServerError, match="without permission"):
         client.recommend(found, "frequent", 4)
 
 
@@ -320,7 +322,7 @@ def test_models_that_cannot_be_stored_are_used(tmp_path, monkeypatch):
 def test_a_client_without_scikit_learn_asks_the_server(start, monkeypatch):
     server, url = start(adviser=True)
     server.adviser.refresh()
-    atfpm.setTransferLearning(server=url)
+    atfpm.setTransferLearning(server=url, collectData=True)
 
     def missing():
         raise ImportError("sklearn")
@@ -346,7 +348,7 @@ def test_the_front_page(start):
 
 def test_a_thread_does_not_delay_the_end_of_the_program(start):
     server, url = start()
-    atfpm.setTransferLearning(server=url)
+    atfpm.setTransferLearning(server=url, collectData=True)
     atfpm.mine(DATABASE, 0.1)
     began = time.monotonic()
     flush()

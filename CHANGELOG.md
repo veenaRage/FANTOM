@@ -4,6 +4,13 @@ Every push to `main` is released, and the last part of the version counts the co
 
 ## 2027-01-01
 
+- Transfer learning exchanges models and no longer facts about runs: every computer sends small decision trees that its runs teach, and the
+  server hands out the models of all computers together.
+- Facts about runs are only sent after a clear yes. `atfpm-privacy` explains it, asks, shows what would be sent, and changes the answer;
+  in Python, use `atfpm.setTransferLearning(collectData=True)`. The server refuses runs from versions that did not ask.
+- After a task, ATFPM asks now and then for this permission and for a rating, only in a terminal with a person. `atfpm-privacy ask off`
+  ends that.
+- `atfpm.syncTransferLearning()` returns `sent`, `sentModel` and `received`. The server has the new addresses `/models` and `/rating`.
 - Every algorithm tells the energy of its search: `result.energy` has the joules, and whether they were measured with the counters of the
   processors or estimated from `ATFPM_CPU_WATTS`. Direct calls record a measured value, too; before, only the agents did.
 - `energyJoule` is now the part of the run, and no longer that of the whole processors with all other programs.

@@ -109,7 +109,7 @@ def test_a_file_can_be_used_for_one_program(tmp_path, capfd):
 def test_temporary_settings_end_and_leave_no_trace(start):
     usual, url = start("usual")
     other, elsewhere = start("other")
-    atfpm.setTransferLearning(server=url, sendEvery="manual")
+    atfpm.setTransferLearning(server=url, sendEvery="manual", collectData=True)
     atfpm.mine(DATABASE, 0.1)                        # waits for the usual server
     files = {path: path.read_bytes() for path in (conf.permanentPath(), home() / SETTINGS, home() / MODEL)}
     with conf.use(statistics="none", model="none"):
@@ -134,7 +134,7 @@ def test_temporary_settings_end_and_leave_no_trace(start):
 
 def test_a_temporary_run_does_not_hide_a_permanent_one(start):
     server, url = start("a")
-    atfpm.setTransferLearning(server=url, sendEvery="manual")
+    atfpm.setTransferLearning(server=url, sendEvery="manual", collectData=True)
     atfpm.mine(DATABASE, 0.1)
     assert atfpm.setTransferLearning(sendEvery="call", permanent=False)["temporary"]
     atfpm.mine(DATABASE, 0.2)
@@ -147,7 +147,7 @@ def test_a_file_that_was_edited_by_hand_works_at_once(start):
     server, url = start("a")
     atfpm.setTransferLearning("available", "local")
     atfpm.mine(DATABASE, 0.1)                        # made while nothing was shared
-    write(conf.permanentPath(), f"[client]\nserver = {url}\nmodel = latest+local\nstatistics = server\n")
+    write(conf.permanentPath(), f"[client]\nserver = {url}\nmodel = latest+local\nstatistics = server\ncollectData = true\n")
     atfpm.mine(DATABASE, 0.2)
     learning._exchange.close(20)
     assert server.pool.size() == 1 and len(Experience().runs(packaged=False)) == 2
@@ -155,7 +155,7 @@ def test_a_file_that_was_edited_by_hand_works_at_once(start):
 
 def test_runs_from_a_time_without_uploads_stay_after_an_edit_by_hand(start):
     server, url = start("a")
-    atfpm.setTransferLearning(server=url, sendEvery="manual")
+    atfpm.setTransferLearning(server=url, sendEvery="manual", collectData=True)
     path = conf.permanentPath()
     text = path.read_text()
     path.write_text(text.replace("statistics = server", "statistics = local"))
@@ -187,7 +187,7 @@ def test_a_slow_upload_does_not_undo_a_later_decision(start, monkeypatch):
     server, url = start("a")
     atfpm.setTransferLearning("latest", "local", server=url)
     atfpm.mine(DATABASE, 0.1)
-    atfpm.setTransferLearning(statistics="server", sendEvery="manual")
+    atfpm.setTransferLearning(statistics="server", sendEvery="manual", collectData=True)
     atfpm.mine(DATABASE, 0.2)
     slow, original = Client(), Client._request
 

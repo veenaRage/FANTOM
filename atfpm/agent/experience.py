@@ -42,7 +42,8 @@ class Experience:
     the kind of patterns, such as ``periodic``, and ``parameters`` holds its thresholds as they were given.
 
     ``algorithmName`` is the function that was called, such as ``periodic`` or ``mineTopK``, or ``agent``.
-    ``reserved`` is None for a run that may be sent, ``kept`` for one that was made while uploads were off, and else the address
+    ``reserved`` is None for a run whose facts may be sent, ``model`` for one that only teaches the model that is sent, ``kept`` for
+    one that was made while uploads were off, which does neither, and else the address
     of the server (or ``temporary``) to which temporary settings restrict it.
     ``user`` made the run, ``chosenBy`` says of every threshold and of the execution setting whether the user, the agent or
     an experiment chose it, ``recommended`` is what the agent proposed, and ``accepted`` whether the user agreed (None if
@@ -85,10 +86,11 @@ class Experience:
             return connection.execute(f"INSERT INTO runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
                                       [values[name] for name in COLUMNS]).lastrowid
 
-    def release(self) -> None:
-        """Allow the runs to be sent that were made while uploads were off; those of temporary settings stay reserved."""
+    def release(self, mark: str | None) -> None:
+        """Give the ``mark`` of a new run to those that were made while uploads were off, and, if it is None, to those that only
+        taught the model; those of temporary settings stay reserved."""
         with self._connect() as connection:
-            connection.execute("UPDATE runs SET reserved = NULL WHERE reserved = 'kept'")
+            connection.execute("UPDATE runs SET reserved = ? WHERE reserved = 'kept' OR reserved = 'model' AND ? IS NULL", [mark, mark])
 
     def restrict(self, numbers: list[int]) -> None:
         """Runs of temporary settings that were sent: nothing sends them again."""
@@ -141,16 +143,20 @@ class Experience:
                  | {"accepted": None if run["accepted"] is None else bool(run["accepted"])}) for number, run in found]
 
     def runs(self, packaged: bool = True) -> list[dict]:
-        """All runs: those that come with ATFPM, those of the model that was downloaded from a server (see
-        :mod:`atfpm.agent.client`), and those of this computer; without ``packaged`` only the last."""
+        """All runs: those that come with ATFPM, and those of this computer; without ``packaged`` only the latter."""
         own = [run for _, run in self.numbered()]
         if not packaged:
             return own
-        from atfpm.agent.sharing import downloaded, readSettings
+        from atfpm.agent.sharing import readSettings
         learnFrom = readSettings(self.path.parent)["learnFrom"]
         if learnFrom == "none":
             return []
-        return allPackaged() + downloaded(self.path.parent, own) + (own if learnFrom != "latest" else [])
+        return allPackaged() + (own if learnFrom != "latest" else [])
+
+    def members(self) -> list:
+        """The models of other computers, if a server was used (see :mod:`atfpm.agent.models`)."""
+        from atfpm.agent.sharing import downloaded
+        return downloaded(self.path.parent)
 
     def export(self, path: str | os.PathLike) -> int:
         """Write the runs of this file, without times, messages and users, as compressed JSON lines."""

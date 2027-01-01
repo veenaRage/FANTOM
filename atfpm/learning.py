@@ -2,7 +2,7 @@
 
     import atfpm
     atfpm.setTransferLearning(server="https://atfpm.example.org")
-    atfpm.mine(database, 0.1)                        # its statistics are kept here and sent to the server
+    atfpm.mine(database, 0.1)                        # its statistics are kept here, and teach the model that is sent
     atfpm.mine(database, 0.1, execution="auto")      # with the settings that earlier runs recommend
     atfpm.mine(database, 0.1, share=False)           # leaves no trace
 
@@ -20,7 +20,7 @@ import time
 import urllib.parse
 import warnings
 
-from atfpm import conf
+from atfpm import asking, conf
 from atfpm.conf import isLocal
 from atfpm.data.database import FuzzyDatabase, Kind
 from atfpm.engine.search import MiningStopped
@@ -48,6 +48,7 @@ def _address(server: str, insecure: bool) -> str:
 def setTransferLearning(model: str | None = None, statistics: str | None = None, sendEvery: str | None = None,
                         server: str | None = None, *, token: str | None = None, certificate: str | None = None,
                         insecure: bool | None = None, refreshHours: float | None = None, autoConfigure: bool | None = None,
+                        collectData: bool | None = None,
                         conf: str | os.PathLike | None = None, permanent: bool = True) -> dict:
     """Decide what the mining functions and the agents learn from, and what happens to the statistics of their runs.
 
@@ -61,7 +62,7 @@ def setTransferLearning(model: str | None = None, statistics: str | None = None,
         ``"latest+local"``: the newest model of the server, updated with the runs of this computer.
         ``"none"``: nothing; default settings are used.
     statistics : what happens to the facts about every run.
-        ``"server"``: kept on this computer and sent to the server; ``"local"``: only kept; ``"agents"``: only those of the
+        ``"server"``: kept on this computer, and the model that they teach is sent to the server; ``"local"``: only kept; ``"agents"``: only those of the
         agents are kept; ``"none"``: nothing is kept.
     sendEvery : when they are sent: ``"call"`` (soon after every run, in the background), ``"hour"``, ``"day"``, or
         ``"manual"``, which waits for :func:`syncTransferLearning`. They are always kept here at once.
@@ -72,6 +73,8 @@ def setTransferLearning(model: str | None = None, statistics: str | None = None,
     refreshHours : how often to look for a newer model.
     autoConfigure : choose the execution settings of every run from what was learned, unless the call states them. They
         change the runtime and the memory, never the patterns. A run that is predicted to be short stays as it is.
+    collectData : with ``statistics="server"``, allow to send also anonymous facts about every run, or forbid it. Nothing of this
+        kind is sent without a yes; see :mod:`atfpm.privacy`.
     conf : a configuration file whose values are taken over; the other arguments win over it.
     permanent : write the decision into the configuration of this computer (see :mod:`atfpm.conf`), where it holds for all later
         programs; False uses it only until this process ends.
@@ -86,7 +89,7 @@ def setTransferLearning(model: str | None = None, statistics: str | None = None,
     given |= {name: value for name, value in (
         ("model", model), ("statistics", statistics), ("sendEvery", sendEvery), ("server", server), ("insecure", insecure),
         ("certificate", None if certificate is None else os.path.abspath(certificate)), ("refreshHours", refreshHours),
-        ("autoConfigure", autoConfigure)) if value is not None}
+        ("autoConfigure", autoConfigure), ("collectData", collectData)) if value is not None}
     settings = readSettings(home())
     now = {name: value for (_, name), value in configuration.fromClient(settings).items()}
     url = given.get("server") or now.get("server") or os.environ.get(clients.ADDRESS) or clients.DEFAULT
@@ -105,7 +108,7 @@ def setTransferLearning(model: str | None = None, statistics: str | None = None,
         if settings["temporary"]:
             raise ValueError("temporary settings are in use; end them with atfpm.conf.use(), or give permanent=False")
         client = clients.Client(timeout=30)          # remembers up to which run was sent, before anything changes
-        wasOff = not client.settings["upload"]
+        wasOff = not (client.settings["upload"] and client.settings["collectData"])
         configuration.change(configuration.permanentPath(home()), values)
         client = clients.Client(timeout=30)
         client._remember(decided=True, pauseUntil=0, downloadAfter=0, uploadAfter=0,
@@ -134,16 +137,16 @@ def transferLearning() -> dict:
         now["statistics"] = "local"
     return {"model": now["model"], "statistics": now["statistics"], "sendEvery": now["sendEvery"],
             "server": now.get("server") if found["connected"] else None, "refreshHours": now["refreshHours"],
-            "autoConfigure": now["autoConfigure"], "temporary": found["temporary"]}
+            "autoConfigure": now["autoConfigure"], "collectData": now.get("collectData"), "temporary": found["temporary"]}
 
 
 def syncTransferLearning() -> dict:
-    """Send the statistics that wait and fetch the newest model now, as far as the settings allow it. Raises
+    """Send what waits and fetch the newest models now, as far as the settings allow it. Raises
     :class:`atfpm.agent.client.ServerError` if the server cannot be reached."""
     from atfpm.agent.client import Client
-    sent, received = Client().sync()
+    found = Client().sync()
     _forget()
-    return {"sent": sent, "model": "unchanged" if received is None else f"{received} runs"}
+    return found
 
 
 def _finishTemporary() -> None:
@@ -387,6 +390,12 @@ def shared(name: str):
 
         @functools.wraps(function)
         def call(*given, share: bool = True, **options):
+            found = mining(*given, share=share, **options)
+            if share:
+                asking.done()
+            return found
+
+        def mining(*given, share, **options):
             settings = _quietly(_settings) if share else None
             settings = settings or {"recording": False, "autoConfigure": False}
             auto = options.get("execution") == "auto"

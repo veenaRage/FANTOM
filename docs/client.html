@@ -1,37 +1,37 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Use a server · ATFPM</title>
-<meta name="description" content="Connect ATFPM to a transfer-learning server, and switch uploads on or off while the model is still downloaded.">
+<meta name="description" content="Connect ATFPM to a transfer-learning server, choose what is sent, and receive the models of other computers.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&amp;display=swap">
 <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head><body>
 <nav><a href="index.html">ATFPM</a><a href="algorithms.html">Algorithms</a><a href="solo.html">Solo</a><a href="client.html" aria-current="page">Client</a><a href="server.html">Server</a><a href="developer.html">Developer</a><a href="index.html#notebooks">Notebooks</a><a href="https://github.com/veenaRage/atfpm">GitHub</a><a class="feedback" href="https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml">Give feedback</a></nav>
-<main class="guide"><aside aria-label="On this page"><a href="#connect">Connect</a><a href="#switch">Choose a mode</a><a href="#functions">In every function</a><a href="#sent">What is sent</a><a href="#now">Update now, and check</a><a href="#public">The public server</a></aside><div>
+<main class="guide"><aside aria-label="On this page"><a href="#connect">Connect</a><a href="#switch">Choose a mode</a><a href="#functions">In every function</a><a href="#sent">What is sent</a><a href="#permission">Permission and questions</a><a href="#now">Update now, and check</a><a href="#public">The public server</a></aside><div>
 <h1>Use a server</h1>
-<p class="lead">A client downloads the pooled model of a server. It also uploads facts about its own runs, unless you switch that off.</p>
+<p class="lead">A client receives the models of other computers and sends its own one, unless you switch that off. Facts about your runs are only sent with your permission.</p>
 <section id="connect"><h2>Connect</h2>
 <p>Ask the person who runs the server for its address and, for a private server, the token.</p>
 <pre>pip install "atfpm[agent]"
 export ATFPM_SERVER_TOKEN=the-token        # private servers only
 python -m atfpm.agent.client connect https://atfpm.example.org</pre>
-<p>If the server made its own certificate, add <code>--cafile cert.pem</code>. From then on, the agents upload after every experiment and download a new model once a day. If the server cannot be reached, the experiment continues and the next attempt is made after an hour.</p>
+<p>If the server made its own certificate, add <code>--cafile cert.pem</code>. From then on, your computer sends its model when it has learned more, at most once an hour, and fetches those of others once a day. If the server cannot be reached, the experiment continues and the next attempt is made after an hour.</p>
 </section>
 <section id="switch"><h2>Choose a mode</h2>
-<p>Uploads and downloads are separate, so that the updated model can arrive while nothing leaves your computer.</p>
+<p>Uploads and downloads are separate, so that updated models can arrive while nothing leaves your computer.</p>
 <div class="scroll"><table class="wide"><tr><th>Mode</th><th>Command</th><th>Upload</th><th>Download</th></tr>
 <tr><td>Share and receive (default)</td><td><code>python -m atfpm.agent.client mode bidirectional</code></td><td>Yes</td><td>Yes</td></tr>
 <tr><td>Only receive</td><td><code>python -m atfpm.agent.client mode download-only</code></td><td>No</td><td>Yes</td></tr>
 <tr><td>Only share</td><td><code>python -m atfpm.agent.client mode upload-only</code></td><td>Yes</td><td>No</td></tr>
 <tr><td>Work alone</td><td><code>python -m atfpm.agent.client mode isolated</code></td><td>No</td><td>No</td></tr></table></div>
 <p><code>upload off</code> and <code>upload on</code> switch only the uploads.</p>
-<p>To connect without ever uploading, use <code>connect https://atfpm.example.org --download-only</code>. Runs from a time when uploads were off are not sent later, unless you ask for it with <code>upload on --all</code>.</p>
+<p>To connect without ever uploading, use <code>connect https://atfpm.example.org --download-only</code>. Runs from a time when uploads were off do not count later, unless you ask for it with <code>upload on --all</code>.</p>
 <p>The environment variables <code>ATFPM_UPLOAD=off</code> and <code>DO_NOT_TRACK=1</code> also switch uploads off, for example for everyone on a shared computer.</p>
 <p>In Python:</p>
 <pre>from atfpm.agent.client import Client
 
 client = Client()
 client.connect("https://atfpm.example.org", upload=False)
-client.download()                 # the updated model
-client.allowUpload(True)          # share the runs from now on</pre>
+client.download()                 # the updated models
+client.allowUpload(True)          # share the model from now on</pre>
 </section>
 <section id="functions"><h2>In every function</h2>
 <p>The mining functions take part themselves, in a script, in Jupyter or in Colab. One call decides how, and is remembered:</p>
@@ -47,8 +47,9 @@ atfpm-conf load my.conf
 atfpm-conf run my.conf -- python script.py</pre>
 </section>
 <section id="sent"><h2>What is sent</h2>
-<p>See the exact records before you decide:</p>
-<pre>python -m atfpm.agent.client preview --all</pre>
+<p><b>Always, while uploads are on: the model.</b> Your computer trains small decision trees on its own runs and sends these, from 20 tasks on. They predict runtimes and numbers of patterns. Each value is a mean of at least three runs, and no run, row, name or checksum is in them. A model is still a summary of what you did, not a mathematical guarantee of anonymity.</p>
+<p><b>Only with your permission: facts about every run.</b> See them before you decide:</p>
+<pre>atfpm-privacy preview --all</pre>
 <div class="scroll"><table class="wide"><tr><th>Sent</th><th>Content</th></tr>
 <tr><td>Data</td><td>number of rows, items, labels and entries; labels per row and their variation; density; distribution of the item frequencies</td></tr>
 <tr><td>Hardware</td><td>processor, cores, threads, clock, cache, memory (total, free and limit), swap, GPU, operating system, and the load</td></tr>
@@ -58,17 +59,24 @@ atfpm-conf run my.conf -- python script.py</pre>
 <tr><td>Costs</td><td>runtime, CPU time, peak memory, memory of the search, data sent between workers, and the energy of the run if this computer lets ATFPM measure it</td></tr>
 <tr><td>Outcome</td><td>success or the kind of failure, the number of patterns, and the verdict of the independent check</td></tr></table></div>
 <p>Never sent: rows, degrees, labels, file names, the patterns, your request in words, error messages, the time of the run, your name and the name of the computer. The task and the database get identifiers that are made with a secret on your computer.</p>
-<p>These facts can still reveal something, for example how large a dataset is or which processor you use. If even that is confidential, switch uploads off. As with every connection, the server sees your network address; it does not store it.</p>
+<p>These facts can still reveal something, for example how large a dataset is or which processor you use. If even that is confidential, do not allow it. The server keeps the facts encrypted, learns a model from them and hands out only that. As with every connection, the server sees your network address; it does not store it.</p>
+</section>
+<section id="permission"><h2>Permission and questions</h2>
+<pre>atfpm-privacy            # read what it is about, and answer
+atfpm-privacy yes        # or: no
+atfpm-privacy ask off    # never ask after a task</pre>
+<p>Without a yes, no facts about runs are sent. Only runs after the yes count. You can take it back at any time; what was sent before cannot be deleted, since nobody can tell which facts are yours.</p>
+<p>ATFPM also asks by itself, at a random time after some days and only when a task is done: for this permission, at most three times, and now and then for a rating from 1 to 5. The rating goes to the server with the version of ATFPM and nothing else. Questions appear only in a terminal with a person, never in a script without one, and the program ends after 30 seconds without an answer. A notebook shows a line instead. <code>ATFPM_ASK=off</code> and <code>DO_NOT_TRACK=1</code> switch them off.</p>
 </section>
 <section id="now"><h2>Update now, and check</h2>
-<pre>python -m atfpm.agent.client download      # only fetch the model
-python -m atfpm.agent.client sync          # upload if that is on, then download
+<pre>python -m atfpm.agent.client download      # only fetch the models
+python -m atfpm.agent.client sync          # send what is allowed, then download
 python -m atfpm.agent.client status</pre>
-<p>The model is a list of runs in the file <code>~/.cache/atfpm/shared.jsonl.gz</code>. Your computer trains on it together with your own runs. To stop using it, run <code>disconnect --delete-model</code>.</p>
+<p>The models are in the file <code>~/.cache/atfpm/shared.models.gz</code>. Your computer checks them and combines them with its own model; together they never count more than that. To stop using them, run <code>disconnect --delete-model</code>.</p>
 </section>
 <section id="public"><h2>The public server</h2>
 <p>The public server is <code>https://everest.u-aizu.ac.jp/atfpm</code>, run by the authors at the University of Aizu. It is the default as long as you have decided nothing. The first run shows a notice that says what is shared and how to switch it off, and nothing is sent before the run after that notice.</p>
-<p><code>atfpm.setTransferLearning("available", "local")</code> keeps everything on your computer, and <code>atfpm.setTransferLearning("latest", "local")</code> receives the model without sending anything.</p>
+<p><code>atfpm.setTransferLearning("available", "local")</code> keeps everything on your computer, and <code>atfpm.setTransferLearning("latest", "local")</code> receives the models without sending anything.</p>
 </section>
 </div></main>
 <footer class="band"><p>ATFPM is free software under the AGPL-3.0 licence.</p><p><a href="https://github.com/veenaRage/atfpm">Source code</a> · <a href="https://github.com/veenaRage/atfpm/issues">Issues</a></p></footer>

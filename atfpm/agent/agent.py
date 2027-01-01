@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from atfpm import asking
 from atfpm.agent import features as meta
 from atfpm.agent import reporting, validation
 from atfpm.agent.agents import (ConfigurationAgent, DatasetAgent, LearningAgent, MonitoringAgent, OptimizationAgent,
@@ -245,6 +246,7 @@ class AtfpmAgent:
             return
         if client.afterExperiment():
             self.configuration.refresh()
+        asking.done()
 
     # -- the steps -------------------------------------------------------------------------------------------------------
     def _gate(self, experiment, kind, summary, details, automatic=False):

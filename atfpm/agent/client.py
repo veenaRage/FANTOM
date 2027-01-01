@@ -1,14 +1,16 @@
-"""The client of transfer learning: it shares facts about the runs with a server, and downloads the pooled model.
+"""The client of transfer learning: it sends the model that its runs teach, and downloads those of other computers.
 
     python -m atfpm.agent.client status                          the server, and whether uploads are on
     python -m atfpm.agent.client preview                         show exactly what an upload would send
     python -m atfpm.agent.client upload off                      share nothing any more; downloads still work
-    python -m atfpm.agent.client upload on                       share the runs from now on (--all: also the earlier ones)
+    python -m atfpm.agent.client upload on                       share the model from now on (--all: also of earlier runs)
     python -m atfpm.agent.client connect https://server:8765     use another server (--download-only: without uploads)
     python -m atfpm.agent.client mode upload-only                isolated, download-only, upload-only or bidirectional
     python -m atfpm.agent.client sync                            upload if that is on, and download, now
     python -m atfpm.agent.client download                        only fetch the newest model
     python -m atfpm.agent.client disconnect                      work alone (--delete-model: also without the model)
+
+Facts about single runs are only sent if the user has allowed it, see :mod:`atfpm.privacy`.
 
 The same settings can be made in Python with :func:`atfpm.setTransferLearning`. While a server is connected, the agents and the
 mining functions upload after every run, if that is on, and download once a day. Without a decision of the user, the server
@@ -18,6 +20,8 @@ ATFPM_SERVER_TOKEN. ATFPM_SERVER_URL names the server for a computer on which no
 """
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -31,19 +35,21 @@ import urllib.request
 from pathlib import Path
 
 from atfpm import conf
+from atfpm.agent import models
 from atfpm.agent.experience import Experience, home
 from atfpm.agent.server import MOST, TOKEN, isLocal
-from atfpm.agent.sharing import (LARGEST, MODEL, REMEMBERED, SETTINGS, anonymous, placeOf, readSettings, unpack, valid,
-                                 validSettings, writeSafely)
+from atfpm.agent.sharing import (CONSENT, LARGEST, MODEL, REMEMBERED, SETTINGS, anonymous, placeOf, readSettings, valid, validSettings,
+                                 writeSafely)
 from atfpm.conf import INTERVALS
 
 
 ADDRESS = "ATFPM_SERVER_URL"
 DEFAULT = "https://everest.u-aizu.ac.jp/atfpm"         # the public server; None if there is none
-NOTICE = """ATFPM shares facts about your runs with {url}, so that everyone gets better recommendations: the size and
-shape of the data, thresholds, runtime, memory and hardware; never rows, labels, names or patterns. Nothing has been sent yet.
-See them with: python -m atfpm.agent.client preview      Switch it off with: python -m atfpm.agent.client upload off
-or in Python with: atfpm.setTransferLearning("available", "local")"""
+NOTICE = """ATFPM takes part in transfer learning with {url}: it downloads models that were trained on other
+computers, and sends the model that your runs teach: small decision trees that predict runtimes and numbers of patterns. Nothing has
+been sent yet. Your data, patterns, names and facts about single runs stay here; the latter are only sent if you allow it (atfpm-privacy).
+Switch it off with: python -m atfpm.agent.client upload off      or in Python: atfpm.setTransferLearning("available", "local")"""
+GROWTH, WAIT = 1.1, 3600                             # a new model is sent after 10% more runs, and after an hour at least
 
 
 MODES = {                                            # mode -> (connected, upload, download)
@@ -109,8 +115,8 @@ class Client:
     def _newIdentity(self, url: str) -> dict:
         """Another server gets another identity, does not see earlier runs, and the model of the old one is not used."""
         (self.place / MODEL).unlink(missing_ok=True)
-        return {"salt": secrets.token_hex(32), "model": None, "identityOf": url, "sentUpTo": self._last(),
-                          "pauseUntil": 0, "downloadAfter": 0, "uploadAfter": 0}
+        return {"salt": secrets.token_hex(32), "model": None, "identityOf": url, "sentUpTo": self._last(), "pauseUntil": 0,
+                "downloadAfter": 0, "uploadAfter": 0, "modelFrom": self._last(), "modelRuns": 0, "modelAfter": 0, "modelKeys": []}
 
     def _remember(self, **changes) -> None:
         """Store what the client itself has to know the next time. Only the ``changes`` are written, since another thread may
@@ -184,7 +190,7 @@ class Client:
             raise ServerError(f"{url} cannot be reached: {error}") from error
 
     def connect(self, url: str, insecure: bool = False, upload: bool = True, download: bool = True) -> None:
-        """Use a server. Runs that were made before are not sent (see :meth:`allowUpload`)."""
+        """Use a server. Runs that were made before teach it nothing (see :meth:`allowUpload`)."""
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment:
             raise ValueError(f"{url!r} must look like https://server:8765")
@@ -223,35 +229,51 @@ class Client:
                    **sent)
 
     def allowUpload(self, on: bool, earlier: bool = False) -> None:
-        """Switch uploads on or off. Runs that were made while they were off are only sent with ``earlier``."""
+        """Switch uploads on or off. Runs that were made while they were off only count with ``earlier``."""
         if on and not self.settings["connected"]:
             raise ServerError("connect to a server first")
         changes = {"upload": on, "decided": True}
         if on and earlier:
-            changes["sentUpTo"] = 0
-            self.experience.release()
+            changes |= {"sentUpTo": 0, "modelFrom": 0, "modelRuns": 0, "modelAfter": 0}
+            self.experience.release(None if self.settings["collectData"] else "model")
         elif on and not self.settings["upload"]:
             changes["sentUpTo"] = self._last()
         self._save(**changes)
 
+    @property
+    def collects(self) -> bool:
+        """Whether facts about runs may be sent: the user has allowed it, and nothing else forbids it."""
+        return bool(self.settings["upload"] and self.settings["collectData"] and not uploadsForbidden())
+
+    def allowCollection(self, on: bool) -> None:
+        """The answer of the user whether facts about runs may be sent. Runs that were made before a yes are not sent."""
+        if self.settings.get("temporary"):
+            raise ServerError("temporary settings are in use; end them before the permanent ones are changed")
+        if on and not self.settings["collectData"]:
+            self._remember(sentUpTo=self._last())
+        conf.change(conf.permanentPath(self.folder), {("client", "collectData"): on})
+        self.settings["collectData"] = on
+
     def pending(self, earlier: bool = False) -> list[tuple[int, dict]]:
-        """The number and the anonymous record of every run that an upload would send."""
+        """The number and the anonymous record of every run that an upload would send; if facts about runs are not sent, of
+        every run, to show what they look like."""
+        earlier = earlier or not (self.settings["upload"] and self.settings["collectData"])
         salt = self.settings["salt"] or "preview"
-        start = 0 if earlier or not self.settings["upload"] or self.settings.get("temporary") else self.settings["sentUpTo"]
+        start = 0 if earlier or self.settings.get("temporary") else self.settings["sentUpTo"]
         mark = self.settings["url"] if self.settings.get("temporary") else None
-        allowed = (mark, "kept") if mark is None and (earlier or not self.settings["upload"]) else (mark,)
+        allowed = (mark, "kept", "model") if mark is None and earlier else (mark,)
         records = [(number, anonymous(run, salt)) for number, run in self.experience.numbered(start)
                    if run["reserved"] in allowed]
         return [(number, record) for number, record in records if valid(record)]
 
     def upload(self) -> int:
-        """Send the new runs and return how many the server stored. Nothing is sent while uploads are off."""
-        if not self.settings["upload"] or uploadsForbidden():
+        """Send facts about the new runs, if the user has allowed it, and return how many the server stored."""
+        if not self.collects:
             return 0
         before, runs, stored = self.settings["sentUpTo"], self.pending(), 0
         for first in range(0, len(runs), MOST):
             part = runs[first:first + MOST]
-            _, reply, _ = self._request("/runs", json.dumps({"runs": [record for _, record in part]}).encode())
+            _, reply, _ = self._request("/runs", json.dumps({"consent": CONSENT, "runs": [record for _, record in part]}).encode())
             stored += json.loads(reply)["stored"]
             if self.settings.get("temporary"):       # the permanent settings go on where they were
                 self.experience.restrict([number for number, _ in part])
@@ -260,30 +282,63 @@ class Client:
                 before = part[-1][0]
         return stored
 
+    def teaching(self) -> list[dict]:
+        """The runs that the model of this computer learns from: those of the user since uploads are on, without those whose
+        facts are sent, since every run shall count once."""
+        marks = ("model",) if self.settings["collectData"] else ("model", None)
+        return [run for _, run in self.experience.numbered(self.settings["modelFrom"]) if run["reserved"] in marks]
+
+    def uploadModel(self, now: bool = False) -> bool:
+        """Train a small model on the runs of this computer, and send it. Without ``now`` only if an hour has passed and there are 10%
+        more runs. Returns whether one was sent: not while uploads are off, nor if there are too few runs."""
+        if not self.settings["upload"] or uploadsForbidden() or self.settings.get("temporary"):
+            return False
+        if not now and time.time() < self.settings["modelAfter"]:
+            return False
+        runs, before = self.teaching(), self.settings["modelRuns"]
+        if len(runs) < models.TASKS or len(runs) <= before or not now and len(runs) < GROWTH * before:
+            return False
+        try:
+            trained = models.train(runs)
+        except ImportError:                          # scikit-learn is missing
+            return False
+        if trained:
+            sender = hmac.new(self.settings["salt"].encode(), b"model", hashlib.sha256).hexdigest()[:20]     # replaces its last one
+            self._request("/models", json.dumps({"sender": sender, "members": trained}).encode())
+        self._remember(modelRuns=len(runs) if trained else 0, modelAfter=time.time() + WAIT, modelKeys=[models.key(m) for m in trained])
+        return bool(trained)
+
+    def rate(self, rating: int) -> None:
+        """Send a rating of ATFPM from 1 to 5, and nothing else but its version."""
+        from atfpm.feedback import version
+        self._request("/rating", json.dumps({"rating": rating, "version": version()}).encode())
+
     def download(self) -> int | None:
-        """Fetch the model and return its number of runs, or None if it has not changed. It sends no runs."""
+        """Fetch the models of other computers and return their number, or None if nothing has changed. It sends nothing."""
         path = self.place / MODEL
         known = {"If-None-Match": self.settings["model"]} if self.settings["model"] and path.exists() else {}
-        status, data, version = self._request("/model", headers=known)
+        status, data, version = self._request("/models", headers=known)
         if status == 304:
             return None
         try:
-            size = len(unpack(data))
+            size = len(models.unpack(data))
         except (OSError, EOFError, ValueError) as error:
-            raise ServerError(f"the model is damaged, and the earlier one stays in use: {error}") from error
+            raise ServerError(f"the models are damaged, and the earlier ones stay in use: {error}") from error
         writeSafely(path, data)
         self._save(model=version)
         return size
 
-    def sync(self) -> tuple[int, int | None]:
-        """:meth:`upload` and then :meth:`download`, each only if the mode allows it."""
-        return self.upload(), self.download() if self.settings["download"] else None
+    def sync(self) -> dict:
+        """:meth:`upload`, :meth:`uploadModel` and :meth:`download`, each only if it is allowed: the number of runs whose facts were
+        sent, whether a model was sent, and the number of models that were received (None: nothing new)."""
+        return {"sent": self.upload(), "sentModel": self.uploadModel(now=True),
+                "received": self.download() if self.settings["download"] else None}
 
     def recommend(self, features: dict, family: str, maxWorkers: int, objective: str = "runtime") -> dict:
-        """Ask the server for the best execution setting. It gets the numbers that describe the task, as with an upload, and
-        therefore nothing is asked while uploads are off."""
-        if not self.settings["upload"] or uploadsForbidden():
-            raise ServerError("uploads are off, so that the server is not asked")
+        """Ask the server for the best execution setting. It gets the numbers that describe the task, which are facts about a
+        run, and therefore nothing is asked unless the user has allowed to send them."""
+        if not self.collects:
+            raise ServerError("facts about runs are not sent without permission (atfpm-privacy), so that the server is not asked")
         _, reply, _ = self._request("/recommend", json.dumps({
             "features": features, "family": family, "maxWorkers": maxWorkers, "objective": objective}).encode())
         try:
@@ -317,6 +372,7 @@ class Client:
         if seconds is None or time.time() < self.settings["uploadAfter"]:
             return
         self.upload()
+        self.uploadModel()
         if seconds:
             self._save(uploadAfter=time.time() + seconds)
 
@@ -346,7 +402,8 @@ class Client:
         if uploadsForbidden():
             found["upload"] = "off, because of the environment"
         found = {"mode": self.mode} | found
-        found["toBeSent"] = len(self.pending()) if self.settings["upload"] else 0
+        found["facts about runs"] = {True: "allowed", False: "not allowed", None: "not allowed (not asked yet)"}[self.settings["collectData"]]
+        found["toBeSent"] = len(self.pending()) if self.collects else 0
         if self.settings["connected"]:
             try:
                 found["server"] = json.loads(self._request("/status")[1])
@@ -364,15 +421,15 @@ def main(arguments=None) -> int:
     connect.add_argument("url")
     only = connect.add_mutually_exclusive_group()
     only.add_argument("--download-only", action="store_true", help="fetch the model, but send nothing")
-    only.add_argument("--upload-only", action="store_true", help="send runs, but fetch nothing")
+    only.add_argument("--upload-only", action="store_true", help="send the model, but fetch nothing")
     connect.add_argument("--insecure", action="store_true", help="allow http to another computer, unencrypted")
     connect.add_argument("--cafile", metavar="FILE", help="certificate of a server that made its own")
-    commands.add_parser("download", help="fetch the newest model; never sends runs")
-    preview = commands.add_parser("preview", help="show what an upload would send")
+    commands.add_parser("download", help="fetch the newest models; sends nothing")
+    preview = commands.add_parser("preview", help="show the facts about runs that are sent if you allow it")
     preview.add_argument("--all", action="store_true", help="every run, not only those that wait")
     upload = commands.add_parser("upload", help="switch uploads on or off")
     upload.add_argument("switch", choices=("on", "off"))
-    upload.add_argument("--all", action="store_true", help="with on: also the runs made before")
+    upload.add_argument("--all", action="store_true", help="with on: also for the runs made before")
     mode = commands.add_parser("mode", help="show or change the mode")
     mode.add_argument("mode", nargs="?", choices=list(MODES))
     commands.add_parser("sync", help="upload if that is on, then download")
@@ -385,7 +442,7 @@ def main(arguments=None) -> int:
         if options.command == "connect":
             client.connect(options.url, options.insecure, not options.download_only, not options.upload_only)
             print(f"connected to {client.settings['url']}; uploads are " + ("off" if options.download_only else
-                  "on for the runs from now on; switch them off with: python -m atfpm.agent.client upload off"))
+                  "on for the model that the runs from now on teach; switch them off with: python -m atfpm.agent.client upload off"))
         elif options.command == "mode":
             if options.mode:
                 client.setMode(options.mode)
@@ -395,19 +452,25 @@ def main(arguments=None) -> int:
                 print(json.dumps(record))
         elif options.command == "upload":
             client.allowUpload(options.switch == "on", options.all)
-            print(f"uploads are on; {len(client.pending())} runs wait for the next sync" if options.switch == "on" else
+            print(f"uploads are on; facts about {len(client.pending())} runs wait for the next sync" if client.collects else
+                  f"uploads are on for the model, which {len(client.teaching())} runs teach" if options.switch == "on" else
                   "uploads are off; " + ("downloads still work" if client.settings["download"] else "downloads are off, too"))
         elif options.command in ("download", "sync"):
             if not client.settings["connected"]:
                 raise ServerError("not connected to a server")
             if options.command == "sync":
-                print(f"uploaded {client.upload()} new runs" if client.settings["upload"] and not uploadsForbidden()
-                      else "uploads are off: nothing was sent")
+                if not client.settings["upload"] or uploadsForbidden():
+                    print("uploads are off: nothing was sent")
+                else:
+                    print(f"uploaded facts about {client.upload()} new runs" if client.collects else
+                          "facts about runs are not sent without your permission (atfpm-privacy)")
+                    print("uploaded the model of this computer" if client.uploadModel(now=True) else
+                          "no new model of this computer: nothing new, or too few runs")
             if options.command == "sync" and not client.settings["download"]:
                 print("downloads are off")
                 return 0
             size = client.download()
-            print("the model is up to date" if size is None else f"downloaded a model of {size} runs")
+            print("the models are up to date" if size is None else f"downloaded {size} models")
         elif options.command == "status":
             for name, value in client.status().items():
                 print(f"{name:10} {value}")

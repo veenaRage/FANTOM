@@ -199,7 +199,7 @@ class ConfigurationAgent:
 
     def refresh(self) -> None:
         """Read the experience again; the models are trained when they are needed."""
-        self.runs = self.experience.runs()
+        self.runs, self.members = self.experience.runs(), self.experience.members()
         self._thresholds = self._execution = None
 
     def _model(self, kind, name: str, force: bool = False):
@@ -220,8 +220,8 @@ class ConfigurationAgent:
     def train(self) -> None:
         """Read the experience, train both models now, and store them."""
         self.refresh()
-        self._thresholds = self._model(ThresholdTransfer, "thresholds.npz", True)
-        self._execution = self._model(ExecutionTransfer, "execution.npz", True)
+        self._model(ThresholdTransfer, "thresholds.npz", True)
+        self._model(ExecutionTransfer, "execution.npz", True)
 
     def declined(self, source: str, user: str | None) -> list[dict]:
         """The execution settings that this user replaced by others on this database."""
@@ -232,13 +232,17 @@ class ConfigurationAgent:
     @property
     def thresholds(self) -> ThresholdTransfer:
         """The model of the number of patterns."""
-        self._thresholds = self._thresholds or self._model(ThresholdTransfer, "thresholds.npz")
+        if self._thresholds is None:
+            self._thresholds = self._model(ThresholdTransfer, "thresholds.npz")
+            self._thresholds.members = [m for m in self.members if m.kind == "thresholds"]
         return self._thresholds
 
     @property
     def execution(self) -> ExecutionTransfer:
         """The model of the runtime and memory."""
-        self._execution = self._execution or self._model(ExecutionTransfer, "execution.npz")
+        if self._execution is None:
+            self._execution = self._model(ExecutionTransfer, "execution.npz")
+            self._execution.members = [m for m in self.members if m.kind == "execution"]
         return self._execution
 
     def settings(self, maxWorkers: int, family: str = "frequent") -> list[dict]:
@@ -263,7 +267,7 @@ class ConfigurationAgent:
         at = lambda x: scaled | {"minSup": min(1.0, float(x / rows))}
         pairs = meta.pairSupports(part, family, at(grid[0]), neighbours)
         tasks = [meta.features(part, family, at(x), neighbours, pairs) for x in grid]
-        novelty = min(self.thresholds.similarity.novelty(vector(task)) for task in tasks)
+        novelty = min(self.thresholds.novelty(vector(task)) for task in tasks)
         if novelty > self.thresholds.similarity.limit:
             return None, None, f"no earlier dataset is similar enough (novelty {novelty:.1f})"
         curve, _ = self.thresholds.curve(tasks)

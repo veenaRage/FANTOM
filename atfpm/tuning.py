@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from atfpm import asking
 from atfpm.conf.files import writeSafely
 from atfpm.data.database import FuzzyDatabase, Kind
 from atfpm.data.neighbours import Neighbours
@@ -566,6 +567,7 @@ def _finish(options, plan, datasets, store, configuration, new, complete, output
         Client(timeout=10).afterExperiment()         # as after every experiment, if the user shares statistics
     except (OSError, ValueError):
         pass
+    asking.done()
     return {"datasets": len(plan["datasets"]), "planned": len(datasets), "runs": len(tuned), "newRuns": new,
             "failed": sum(run["status"] != "ok" for run in tuned), "complete": complete, "effects": found, "check": verdict,
             "workers": plan["workers"], "experience": str(store.path)}
