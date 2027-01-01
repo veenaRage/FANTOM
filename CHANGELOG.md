@@ -2,6 +2,12 @@
 
 Every push to `main` is released, and the last part of the version counts the commits. This file lists the changes by date.
 
+## 2027-01-01
+
+- `execution="auto"` and `autoConfigure` leave a call as it is if the run is predicted to be short, or if nothing better than the default
+  settings is known. Before, such a call was limited to one thread. Choosing takes less than half of the time it took.
+- The messages of `atfpm-tune` and `atfpm.recommend` say that they compare with the default settings *with one thread*.
+
 ## 2026-12-31
 
 - `atfpm-tune` draws random fuzzy databases of four types, runs the algorithms with many thresholds and settings, and trains the

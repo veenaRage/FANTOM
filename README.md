@@ -288,7 +288,8 @@ atfpm-tune --minSup 0.1 0.05 --algorithms frequent periodic --types transactiona
 
 One progress bar shows the creation of the databases, and another one the mining of each of them. If it is interrupted or its `--minutes` are over, the same command goes on where it stopped. Run it when the computer is otherwise
 idle, since the runtimes are measured. Afterwards `atfpm.recommend(database, minSup=0.1)` tells which settings to use for your
-data, and `atfpm.mine(database, 0.1, execution="auto")` uses them. Constraints such as `maxLength` change the patterns, so that they
+data, and `atfpm.mine(database, 0.1, execution="auto")` uses them, unless the run is predicted to take less than 0.2 s with one thread, so that
+choosing would cost more than it gains: then the call stays as it is. Constraints such as `maxLength` change the patterns, so that they
 are never set for you. In Python, use `atfpm.tuning.tune(atfpm.tuning.Options(datasets=8))`.
 
 **Modes.** `agent.learn(...)` runs a task with many settings to gain experience, `agent.recommend(...)` stops before the

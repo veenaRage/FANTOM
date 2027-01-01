@@ -27,6 +27,7 @@ from atfpm.engine.search import MiningStopped
 
 CONSTRAINTS = ("minSup", "minAllConf", "maxPer", "maxIAT", "minPS", "termsPerItem", "maxLength", "minRF", "minCS", "maxOR")
 SHARE, FREE = 0.1, 2.0                               # recording may take 10% of the mining time, and 2 s besides
+SHORTEST = 0.2                                       # seconds; the settings of a shorter run are not worth choosing
 PAUSE = 60                                           # seconds between two exchanges of one process
 
 
@@ -70,7 +71,7 @@ def setTransferLearning(model: str | None = None, statistics: str | None = None,
     insecure : allow an unencrypted connection to another computer.
     refreshHours : how often to look for a newer model.
     autoConfigure : choose the execution settings of every run from what was learned, unless the call states them. They
-        change the runtime and the memory, never the patterns.
+        change the runtime and the memory, never the patterns. A run that is predicted to be short stays as it is.
     conf : a configuration file whose values are taken over; the other arguments win over it.
     permanent : write the decision into the configuration of this computer (see :mod:`atfpm.conf`), where it holds for all later
         programs; False uses it only until this process ends.
@@ -186,13 +187,14 @@ def _familyOf(database, parameters: dict, neighbours) -> str:
             "correlated" if "minAllConf" in parameters else "segmentPeriodic" if database.kind is Kind.segmented else "frequent")
 
 
-def _choose(features: dict, family: str, workers: int, objective: str, model=None) -> dict:
+def _choose(features: dict, family: str, workers: int, objective: str, model=None, shortest: float = 0) -> dict:
     """From the models of this computer; from the server if scikit-learn is missing here; else the default."""
     from atfpm.agent.agents import OptimizationAgent
     from atfpm.agent.client import Client, ServerError
     from atfpm.agent.transfer import reference
     try:
-        found = OptimizationAgent(_configuration(), payback=0, model=model).choose(features, objective, workers, family=family)
+        found = OptimizationAgent(_configuration(), payback=0, model=model).choose(
+            features, objective, workers, family=family, shortest=shortest)
         return {name: found[name] for name in ("execution", "origin", "reason", "predictedSeconds")}
     except ImportError:
         try:
@@ -403,7 +405,7 @@ def shared(name: str):
             parameters = {n: bound[n] for n in CONSTRAINTS if bound.get(n) is not None}
             if not isinstance(database, FuzzyDatabase) or not len(database.labels):
                 return function(*given, **options)
-            features = None
+            features = chosen = None
             if auto:
                 features, chosen = _quietly(_configure, database, parameters, neighbours, options.get("workers")) or (None, None)
                 if chosen:
@@ -413,7 +415,7 @@ def shared(name: str):
                 return function(*given, **options)
             _quietly(_warmUp)
             limits = {"timeout": bound.get("timeout"), "maxPatterns": bound.get("maxPatterns")}
-            by = "agent" if features else "user"
+            by = "agent" if chosen else "user"
             began, cpu = time.perf_counter(), time.process_time()
             try:
                 found = function(*given, **options)
@@ -449,11 +451,13 @@ def _toExecution(settings: dict):
 
 
 def _configure(database, parameters, neighbours, workers):
-    """(features, setting) for a task."""
+    """(features, setting) for a task. The setting is None if the call should stay as it is: the run is short, or nothing better
+    is known. The reference would be wrong then, since it has one thread and an ordinary call uses more for a large database."""
     from atfpm.agent import features as meta
     family = _familyOf(database, parameters, neighbours)
     features = meta.features(database, family, parameters, neighbours)
-    return features, _choose(features, family, workers or meta.freeCpus(), "runtime")["execution"]
+    found = _choose(features, family, workers or meta.freeCpus(), "runtime", shortest=SHORTEST)
+    return features, None if found["origin"] == "default" else found["execution"]
 
 
 def _finish(began, *facts) -> None:
