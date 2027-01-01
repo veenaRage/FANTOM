@@ -417,4 +417,8 @@ def expectedImprovement(mean, deviation, best: float) -> np.ndarray:
 def pareto(costs) -> list[int]:
     """The indices of the points that no other point dominates (smaller is better)."""
     costs = np.asarray(costs, float)
+    if costs.ndim == 2 and costs.shape[1] == 2 and len(costs):       # one pass over the sorted points, without comparing all pairs
+        points, index = np.unique(costs, axis=0, return_inverse=True)
+        lowest = np.r_[np.inf, np.minimum.accumulate(points[:, 1])[:-1]]
+        return np.flatnonzero((points[:, 1] < lowest)[index.ravel()]).tolist()
     return [i for i, c in enumerate(costs) if not ((costs <= c).all(1) & (costs < c).any(1)).any()]

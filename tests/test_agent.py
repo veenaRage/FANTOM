@@ -197,6 +197,13 @@ def test_adaptation_corrects_the_prior_and_novelty_is_noticed():
     assert pareto([[1, 3], [2, 2], [3, 3], [3, 1]]) == [0, 1, 3]
 
 
+def test_the_pareto_front_equals_the_comparison_of_all_pairs():
+    rng = np.random.default_rng(0)
+    for size in (0, 1, 2, 30, 300):
+        costs = rng.integers(0, 12, (size, 2)) / 10         # with many ties and equal points
+        assert pareto(costs) == [i for i, c in enumerate(costs) if not ((costs <= c).all(1) & (costs < c).any(1)).any()]
+
+
 def test_every_setting_gives_the_same_patterns():
     options = candidates(4)
     chosen = [options[i] for i in np.random.default_rng(0).choice(len(options), 60, replace=False)]

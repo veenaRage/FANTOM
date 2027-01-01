@@ -290,17 +290,21 @@ class OptimizationAgent:
         return {"runtime": seconds, "memory": memory}.get(objective, (seconds + memory) / 2)
 
     def choose(self, found: dict, objective: str, maxWorkers: int, trial=None, trials: int = 6,
-               maxMemory: float | None = None, family: str = "frequent", without=()) -> dict:
-        """``trial(setting)`` runs a sample and returns its measurements, or None if it did not end in time."""
+               maxMemory: float | None = None, family: str = "frequent", without=(), shortest: float = 0) -> dict:
+        """``trial(setting)`` runs a sample and returns its measurements, or None if it did not end in time. A task that is
+        predicted to take less than ``shortest`` seconds keeps the default settings, since choosing would take longer."""
         transfer = self.configuration.execution
         safe = dict(reference())
         if not transfer.knows(found):
             return {"execution": safe, "origin": "default", "reason": "the experience has no similar task, so that the "
                     "default settings with one thread are used", "trials": [], "predictedSeconds": None}
+        base = transfer.referenceSeconds(found)
+        if base < shortest:
+            return {"execution": safe, "origin": "default", "trials": [], "predictedSeconds": base,
+                    "reason": "the run is too short for choosing settings to pay off"}
         options = [x for x in self.configuration.settings(maxWorkers, family) if x not in without] or [safe]
         seconds, spread = transfer.predict(found, options)
         memory, _ = transfer.predict(found, options, "searchMemoryMB")
-        base = transfer.referenceSeconds(found)
         observed, log, origin = [], [], "transfer"
         if trial is not None and base > self.payback:                  # a trial must be cheap compared with the run
             anchor = trial(safe)
@@ -338,7 +342,7 @@ class OptimizationAgent:
                     "reason": "chosen by the language model among the settings that transfer learning proposes: " + why}
         return {"execution": options[best], "origin": origin, "trials": log,
                 "predictedSeconds": base * math.exp(float(seconds[best])),
-                "reason": f"predicted: {math.exp(-float(seconds[best])):.2f} times as fast as the default settings, with "
+                "reason": f"predicted: {math.exp(-float(seconds[best])):.2f} times as fast as the default settings with one thread, and "
                           f"{math.exp(float(memory[best])):.2f} times their search memory",
                 "paretoFront": [{"execution": options[i], "relativeSeconds": round(math.exp(float(seconds[i])), 3),
                                  "relativeMemory": round(math.exp(float(memory[i])), 3)} for i in front[:10]]}

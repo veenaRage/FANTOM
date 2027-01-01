@@ -20,6 +20,7 @@ from atfpm.agent.experience import Experience, home
 from atfpm.agent.features import features
 from atfpm.agent.server import SECRET, TOKEN, Adviser, Pool, Server
 from atfpm.agent.sharing import SETTINGS, unpack, validSettings
+from atfpm.agent.transfer import reference
 from atfpm.data.neighbours import Neighbours
 from atfpm.data.synthetic import familyDatabase, randomDatabase
 
@@ -96,7 +97,8 @@ def test_every_algorithm_reports_under_its_name(start):
     assert len(records) == len(own())
 
 
-def test_the_patterns_do_not_depend_on_transfer_learning(start):
+def test_the_patterns_do_not_depend_on_transfer_learning(start, monkeypatch):
+    monkeypatch.setattr(learning, "SHORTEST", 0)
     before = [list(atfpm.mine(DATABASE, 0.05)), list(patterns.periodic(DATABASE, 0.05, 50)), list(atfpm.mineTopK(DATABASE, 9))]
     atfpm.setTransferLearning(server=start()[1], autoConfigure=True)
     assert before == [list(atfpm.mine(DATABASE, 0.05)), list(patterns.periodic(DATABASE, 0.05, 50)),
@@ -104,6 +106,24 @@ def test_the_patterns_do_not_depend_on_transfer_learning(start):
     assert before[0] == list(atfpm.mine(DATABASE, 0.05, execution="auto", share=False))
     assert {run["chosenBy"]["execution"] for run in own()} == {"agent"}
     assert len(atfpm.mineCoverage(DATABASE, 0.2, 0.3, 0.5, maxLength=2, share=False))
+
+
+def test_a_short_run_stays_as_it_is(monkeypatch):
+    plain = atfpm.mine(DATABASE, 0.05)
+    monkeypatch.setattr(learning, "SHORTEST", 1e9)
+    short = atfpm.mine(DATABASE, 0.05, execution="auto")
+    assert short.execution == plain.execution and list(short) == list(plain)
+    assert atfpm.mine(DATABASE, 0.05, execution="auto", workers=2).execution["workers"] == 2
+    found = atfpm.recommend(DATABASE, 0.05)          # a question is always answered
+    assert "too short" not in found["reason"]
+
+
+@pytest.mark.parametrize("origin, used", [("transfer", 3), ("default", None)])
+def test_only_a_learned_setting_replaces_that_of_the_call(monkeypatch, origin, used):
+    plain = atfpm.mine(DATABASE, 0.05).execution["workers"]
+    setting = reference() | {"workers": 3}
+    monkeypatch.setattr(learning, "_choose", lambda *_, **__: {"execution": setting, "origin": origin})
+    assert atfpm.mine(DATABASE, 0.05, execution="auto").execution["workers"] == (used or plain)
 
 
 @pytest.mark.parametrize("statistics, kept, sent", [("server", 1, 1), ("local", 1, 0), ("none", 0, 0)])
