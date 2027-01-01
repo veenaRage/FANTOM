@@ -274,6 +274,23 @@ teach the same models at once.
 **Compare configurations.** `python -m atfpm.agent.collect a.txt b.txt --minSup 0.1 0.05 --workers 1 2 4 --output runs.csv` runs every
 database under every configuration and writes one row per run: the fields above, speedup, efficiency, and which one was the fastest.
 
+**Tuning.** `atfpm-tune` (or `python -m atfpm.tuning`) teaches the models without any data of yours. It draws 24 random databases, by
+default with 1,000 to 1,000,000 transactions and 10 to 500 items: fuzzy transactional, temporal, georeferenced transactional and
+georeferenced temporal ones. It runs the algorithms that suit each of them at several thresholds, with and without optional
+constraints, and compares execution settings for every task. The runs are stored like all others, and the models are trained. In the
+end it tells which settings helped or hurt on average, and checks the recommendations on databases that were held out.
+
+```
+atfpm-tune --plan                                                        # only show the databases
+atfpm-tune --datasets 8 --maxTransactions 20000 --minutes 10             # a short tuning
+atfpm-tune --minSup 0.1 0.05 --algorithms frequent periodic --types transactional temporal
+```
+
+One progress bar shows the creation of the databases, and another one the mining of each of them. If it is interrupted or its `--minutes` are over, the same command goes on where it stopped. Run it when the computer is otherwise
+idle, since the runtimes are measured. Afterwards `atfpm.recommend(database, minSup=0.1)` tells which settings to use for your
+data, and `atfpm.mine(database, 0.1, execution="auto")` uses them. Constraints such as `maxLength` change the patterns, so that they
+are never set for you. In Python, use `atfpm.tuning.tune(atfpm.tuning.Options(datasets=8))`.
+
 **Modes.** `agent.learn(...)` runs a task with many settings to gain experience, `agent.recommend(...)` stops before the
 full run, and `Policy(autonomy="full")` works without asking, within the limits.
 
@@ -476,6 +493,7 @@ sensors or a daily cycle. The [notebook](https://veenarage.github.io/atfpm/noteb
 | `atfpm.patterns` | the pattern mining algorithms, one file for each, such as `frequent.py` |
 | `atfpm.engine` | the two searches (co-occurrence, coverage), top-k, exact arithmetic, results |
 | `atfpm.agent` | the agents, transfer learning, validation, experience, the server and its clients, and command line |
+| `atfpm.tuning` | the program `atfpm-tune`, which trains the transfer models on random databases |
 | `atfpm.baselines`, `atfpm.visualise` | methods for ablation studies; figures and maps |
 
 An early experiment is in `prototype/`; it is not part of the package.

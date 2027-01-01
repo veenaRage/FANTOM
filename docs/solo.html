@@ -54,6 +54,12 @@ print(result.summary())</pre>
 <pre>python -m atfpm.agent.collect a.txt b.txt --minSup 0.1 0.05 \
     --workers 1 2 4 --random 5 --output runs.csv</pre>
 </section>
+<section id="tuning"><h2>Tune ATFPM for this computer</h2>
+<p>This draws 24 random databases of four types, runs the algorithms with many thresholds and settings, and trains the models with the results. Run it when the computer is otherwise idle. If it is stopped, the same command goes on.</p>
+<pre>atfpm-tune --plan          # only show the databases
+atfpm-tune --minutes 60</pre>
+<p>Afterwards <code>atfpm.mine(database, 0.1, execution="auto")</code> uses the settings that were learned.</p>
+</section>
 <section id="alone"><h2>Make sure that nothing leaves the computer</h2>
 <pre>python -m atfpm.agent.client disconnect</pre>
 <p>This decision is remembered. Without it, ATFPM uses the <a href="client.html#public">public server</a> after a notice.</p>

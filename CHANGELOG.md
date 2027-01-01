@@ -4,6 +4,8 @@ Every push to `main` is released, and the last part of the version counts the co
 
 ## 2026-12-31
 
+- `atfpm-tune` draws random fuzzy databases of four types, runs the algorithms with many thresholds and settings, and trains the
+  transfer models with the results.
 - Every algorithm has a file of its own in `atfpm/patterns`, with its definition, its pruning rules and an example. Earlier imports
   such as `from atfpm.patterns.time import periodic` still work.
 

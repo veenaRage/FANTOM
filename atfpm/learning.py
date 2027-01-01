@@ -214,7 +214,9 @@ def _habits(features: dict, family: str) -> dict:
     assert not set(names) & set(MACHINE)
     tasks = {}
     for run in _configuration().runs:
-        if run["parameters"] and run["family"] == family and (run["chosenBy"] or {}).get("minSup", "user") == "user":
+        chosenBy = run["chosenBy"] or {}
+        tried = any(who == "experiment" for name, who in chosenBy.items() if name != "execution")       # nobody's habit
+        if run["parameters"] and run["family"] == family and chosenBy.get("minSup", "user") == "user" and not tried:
             tasks[run["task"]] = run
     if len(tasks) < 5:
         return {}
