@@ -25,14 +25,24 @@ def _log(x) -> float:
 
 def hardware() -> dict[str, float]:
     """The number of CPUs, their load and the memory of this computer."""
-    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
     cpus = availableCpus()
-    return {"cpus": float(cpus), "load": round(os.getloadavg()[0] / cpus, 3), "memoryGB": round(memory, 1)}
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (AttributeError, OSError, ValueError):    # Windows
+        memory = 0.0
+    return {"cpus": float(cpus), "load": round(_load() / cpus, 3), "memoryGB": round(memory, 1)}
+
+
+def _load() -> float:
+    try:
+        return os.getloadavg()[0]
+    except (AttributeError, OSError):                # Windows
+        return 0.0
 
 
 def freeCpus() -> int:
     """CPUs that other programs leave free at the moment; at least one."""
-    return max(1, round(availableCpus() - os.getloadavg()[0]))
+    return max(1, round(availableCpus() - _load()))
 
 
 def sampleRows(database: FuzzyDatabase, parameters: dict, rows: int) -> tuple[FuzzyDatabase, dict]:

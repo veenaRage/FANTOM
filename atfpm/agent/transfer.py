@@ -337,7 +337,8 @@ class ExecutionTransfer(Stored):
         for run in runs:
             if usable(run) and run["status"] in ("ok", "timeout", "memory"):
                 tasks.setdefault(run["task"], []).append(run)
-        x, y, vectors, groups, base = [], {c: [] for c in self.COSTS}, [], [], []
+        x, y, groups = ({c: [] for c in self.COSTS} for _ in range(3))
+        vectors, base = [], []
         for members in tasks.values():
             anchors = [r for r in members if r["execution"] == self.reference and r["status"] == "ok"]
             if not anchors:
@@ -345,20 +346,23 @@ class ExecutionTransfer(Stored):
             base.append((vector(anchors[0]["features"], ()), math.log(np.median([r["seconds"] for r in anchors]))))
             if len(members) == len(anchors):         # tells how long a task takes, but compares no settings
                 continue
-            anchor = {c: float(np.median([r[c] for r in anchors])) for c in self.COSTS}
+            measured = {c: [r[c] for r in anchors if r[c]] for c in self.COSTS}      # a direct call measures no memory
+            anchor = {c: float(np.median(values)) for c, values in measured.items() if values}
             task = vector(anchors[0]["features"], ())
             vectors.append(task)
             for run in members:
-                x.append(task + encode(run["execution"]))
-                groups.append(run["source"])
-                for c in self.COSTS:
+                for c in anchor:
+                    if run["status"] == "ok" and not run[c]:
+                        continue
+                    x[c].append(task + encode(run["execution"]))
+                    groups[c].append(run["source"])
                     # of a run that a limit stopped, only a lower bound of the cost is known: it counts as 3 times
                     y[c].append(math.log(run[c] / anchor[c]) if run["status"] == "ok" else math.log(3))
-        self.ready = len(vectors) >= minTasks
+        self.ready = len(vectors) >= minTasks and all(x.values())
         if self.ready:
             self._machine = len(vectors[0]) - len(MACHINE)       # the features of the machine come last
             self.similarity = Similarity([v[:self._machine] for v in vectors])
-            self.models = {c: _forest(x, y[c], _balance(groups)) for c in self.COSTS}
+            self.models = {c: _forest(x[c], y[c], _balance(groups[c])) for c in self.COSTS}
             self.seconds = _forest(*zip(*base))
 
     def knows(self, features: dict) -> bool:

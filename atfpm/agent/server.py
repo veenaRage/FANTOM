@@ -8,6 +8,12 @@
 A group shares a token: the server and the clients read it from the environment variable ATFPM_SERVER_TOKEN. It is
 compulsory if other computers can reach the server, except with ``--public``, which limits the uploads of each address.
 
+``GET /status``, ``GET /model``, ``POST /runs`` and ``POST /recommend`` are its addresses. The last one takes the numbers that
+describe a task, and answers with the execution setting that the pooled runs recommend.
+
+On a host whose disk is emptied at every start, such as a Space of Hugging Face, ``--persist`` names a folder that stays. Every
+upload is written there before it is confirmed, and is read again at the next start, as are the trained models.
+
 The runs are encrypted in the file ``pool.sqlite``. The secret key comes from ATFPM_SERVER_KEY or from ``--key-file``, which is
 made at the first start. Keep a copy of the key in another place than the data: without it, nobody can read them again.
 """
@@ -16,29 +22,26 @@ import argparse
 import contextlib
 import hashlib
 import hmac
-import ipaddress
 import json
 import os
+import secrets
 import sqlite3
 import ssl
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from atfpm.agent.sharing import key, pack, valid, writeSafely
+from atfpm import conf
+from atfpm.agent.schema import REQUIRED
+from atfpm.agent.sharing import key, pack, unpack, valid, validFeatures, writeSafely
+from atfpm.conf import isLocal
 
 TOKEN, SECRET = "ATFPM_SERVER_TOKEN", "ATFPM_SERVER_KEY"
 MOST, LONGEST = 2000, 16 * 2**20                     # runs and bytes of one upload
-
-
-def isLocal(host: str) -> bool:
-    """Whether an address means this computer."""
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host == "localhost"
+PARTS = 200                                          # so many files of uploads are joined at a start
 
 
 def secretKey(path, folder) -> bytes:
@@ -62,9 +65,11 @@ class Pool:
 
     capacity : no more runs than this are stored.
     newest : the model holds this many runs, the newest ones, since every client trains with all of them.
+    persist : a folder that survives a restart if ``folder`` does not. Every upload becomes one file there, which is written
+        as a whole and never changed, so that any kind of storage will do.
     """
 
-    def __init__(self, folder, secret: bytes, capacity: int = 1_000_000, newest: int = 20_000):
+    def __init__(self, folder, secret: bytes, capacity: int = 1_000_000, newest: int = 20_000, persist=None):
         from cryptography.fernet import Fernet, InvalidToken
         self.capacity, self.newest, self._secret = capacity, newest, secret
         try:
@@ -73,7 +78,7 @@ class Pool:
             raise ValueError("this is no key of a server") from error
         self.path = Path(folder) / "pool.sqlite"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock, self._state, self._model = threading.Lock(), None, (b"", "")
+        self._lock, self._writing, self._state, self._model = threading.Lock(), threading.Lock(), None, (b"", "")
         with self._open() as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, key TEXT UNIQUE, record BLOB)")
             connection.execute("CREATE TABLE IF NOT EXISTS proof (value BLOB)")
@@ -85,6 +90,57 @@ class Pool:
             self._cipher.decrypt(proof[0] if proof else self._cipher.encrypt(b""))
         except InvalidToken as error:
             raise ValueError("the stored runs were encrypted with another key") from error
+        self.persist = Path(persist) if persist else None
+        if self.persist:
+            self._restore()
+
+    def _restore(self) -> None:
+        """Read the uploads of earlier starts, and join their files if there are many."""
+        from cryptography.fernet import InvalidToken
+        folder = self.persist / "runs"
+        folder.mkdir(parents=True, exist_ok=True)
+        files, damaged, good = sorted(folder.glob("*.jsonl")), 0, 0
+        with self._open() as connection:
+            for file in files:
+                rows = []
+                for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
+                    try:
+                        name, text = json.loads(line)
+                        self._cipher.decrypt(text.encode())
+                        rows.append((name, text.encode()))
+                    except (ValueError, TypeError, AttributeError, InvalidToken):
+                        damaged += 1                 # e.g. the end of a file that was not written completely
+                good += len(rows)
+                connection.executemany("INSERT OR IGNORE INTO runs (key, record) VALUES (?, ?)", rows)
+            if damaged and not good:
+                raise ValueError(f"the runs in {folder} were encrypted with another key")
+            if damaged:
+                print(f"warning: {damaged} damaged runs in {folder} were left out", file=sys.stderr)
+            everything = connection.execute("SELECT key, record FROM runs ORDER BY id").fetchall()
+        if len(files) > PARTS or everything and not files:
+            self._keep(everything)
+            for file in files if not damaged else ():
+                file.unlink()
+
+    def _keep(self, rows) -> None:
+        """Write one file of uploads; it is complete when this returns."""
+        path = self.persist / "runs" / f"{time.time_ns():020d}-{secrets.token_hex(4)}.jsonl"
+        with open(path, "x", encoding="utf-8") as file:
+            file.writelines(json.dumps([name, text.decode()]) + "\n" for name, text in rows)
+            file.flush()
+            os.fsync(file.fileno())
+
+    def store(self, name: str, data: bytes) -> None:
+        """Keep a file of the server itself, such as a trained model, encrypted."""
+        writeSafely((self.persist or self.path.parent) / f"{name}.enc", self._cipher.encrypt(data))
+
+    def stored(self, name: str) -> bytes | None:
+        """The content of a file of :meth:`store`, or None."""
+        from cryptography.fernet import InvalidToken
+        try:
+            return self._cipher.decrypt(((self.persist or self.path.parent) / f"{name}.enc").read_bytes())
+        except (OSError, InvalidToken):
+            return None
 
     def _name(self, record: dict) -> str:
         """Finds an equal record, but tells nothing without the key."""
@@ -100,17 +156,19 @@ class Pool:
             connection.close()
 
     def add(self, records: list) -> dict:
-        """Store the valid records, and count them."""
+        """Store the valid records, and count them. They are safe when this returns; if it raises, none was stored."""
         good = [record for record in records if valid(record)]
-        with self._open() as connection:
+        with self._writing, self._open() as connection:
             free = max(0, self.capacity - connection.execute("SELECT count(*) FROM runs").fetchone()[0])
             rejected, good, full = len(records) - len(good), good[:free], len(good[free:])
-            before = connection.total_changes
-            connection.executemany("INSERT OR IGNORE INTO runs (key, record) VALUES (?, ?)",
-                                   [
-                                       (self._name(record), self._cipher.encrypt(json.dumps(record, sort_keys=True).encode()))
-                                       for record in good])
-            stored = connection.total_changes - before
+            new = {self._name(record): record for record in good}
+            new = {name: record for name, record in new.items()
+                   if not connection.execute("SELECT 1 FROM runs WHERE key = ?", [name]).fetchone()}
+            rows = [(name, self._cipher.encrypt(json.dumps(record, sort_keys=True).encode())) for name, record in new.items()]
+            if rows and self.persist:
+                self._keep(rows)
+            connection.executemany("INSERT OR IGNORE INTO runs (key, record) VALUES (?, ?)", rows)
+            stored = len(rows)
         return {"stored": stored, "known": len(good) - stored, "rejected": rejected} | ({"full": full} if full else {})
 
     def model(self) -> tuple[bytes, str]:
@@ -130,8 +188,89 @@ class Pool:
             return connection.execute("SELECT count(*) FROM runs").fetchone()[0]
 
 
+class Adviser:
+    """Chooses execution settings from the pooled runs. The models are trained in the background, after runs have arrived but
+    at most once in ``pause`` seconds; they are stored, so that a restart does not train them again."""
+
+    NAMES = ("thresholds.npz", "execution.npz")
+
+    def __init__(self, pool: Pool, pause: float = 600):
+        self.pool, self.pause, self._agent, self._version = pool, pause, None, None
+        self._folder = tempfile.TemporaryDirectory(prefix="atfpm-models-")
+        self.path = Path(self._folder.name) / "experience.sqlite"        # the models are placed next to it
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._work, daemon=True)
+
+    def runs(self) -> list[dict]:
+        """What the models learn from: the runs that come with ATFPM, and those of the pool."""
+        from atfpm.agent.experience import COLUMNS, allPackaged
+        return allPackaged() + [dict.fromkeys(COLUMNS) | record for record in unpack(self._data)]
+
+    def refresh(self) -> bool:
+        """Train the models if runs have arrived; those that are stored are used if they fit."""
+        from atfpm.agent.agents import ConfigurationAgent
+        self._data, version = self.pool.model()
+        if version == self._version:
+            return False
+        for name in self.NAMES if self._agent is None else ():
+            if data := self.pool.stored(name):
+                writeSafely(self.path.with_name(name), data)
+        before = {name: self._read(name) for name in self.NAMES}
+        agent = ConfigurationAgent(self)
+        agent.thresholds, agent.execution            # noqa: B018 - loaded, or trained now
+        self._agent, self._version = agent, version
+        for name in self.NAMES:
+            if (data := self._read(name)) and data != before[name]:
+                try:
+                    self.pool.store(name, data)
+                except OSError as error:             # they are in use nevertheless, and trained again after a restart
+                    print(f"error: storing {name}: {error}", file=sys.stderr, flush=True)
+        return True
+
+    def _read(self, name: str) -> bytes | None:
+        path = self.path.with_name(name)
+        return path.read_bytes() if path.exists() else None
+
+    def _work(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.refresh()
+            except Exception as error:               # noqa: BLE001 - the server goes on with the earlier models
+                print(f"error: training: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            self._stop.wait(self.pause)
+
+    def start(self) -> None:
+        """Begin to train in the background."""
+        self._thread.start()
+
+    def stop(self) -> None:
+        """End the training after the present one."""
+        self._stop.set()
+
+    def __call__(self, question: dict) -> dict | None:
+        """The recommendation for a task, or None as long as there is no model. A wrong question raises ValueError."""
+        from atfpm.agent.agents import OptimizationAgent
+        if not (isinstance(question, dict) and question.keys() == {"features", "family", "maxWorkers", "objective"}
+                and validFeatures(question["features"]) and question["family"] in tuple(REQUIRED)
+                and type(question["maxWorkers"]) is int and 1 <= question["maxWorkers"] <= 4096
+                and question["objective"] in ("runtime", "memory", "balanced")):
+            raise ValueError("expected features, family, maxWorkers and objective")
+        if self._agent is None:
+            return None
+        found = OptimizationAgent(self._agent).choose(question["features"], question["objective"], question["maxWorkers"],
+                                                      family=question["family"])
+        return {name: found[name] for name in ("execution", "origin", "reason", "predictedSeconds")}
+
+
+PAGE = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>ATFPM transfer-learning server</title><body style="font:16px/1.6 system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem">
+<h1>ATFPM transfer-learning server</h1><p>It holds {runs} runs of fuzzy pattern mining: facts such as the size of the data, the
+thresholds, the runtime and the memory. It never receives rows, labels, file names or patterns.</p>
+<p>Uploads are {uploads}. See <a href="https://github.com/veenaRage/atfpm">ATFPM</a> for how to use it.</p></body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
-    """``GET /status``, ``GET /model`` and ``POST /runs``."""
+    """``GET /``, ``GET /status``, ``GET /model``, ``POST /runs`` and ``POST /recommend``."""
 
     timeout = 30
     server_version, sys_version = "atfpm", ""
@@ -166,6 +305,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         """Hand out the model, or a summary of it."""
+        if self.path.partition("?")[0] == "/" and not self.server.token:
+            page = PAGE.replace("{runs}", f"{self.server.pool.size():,}").replace(
+                "{uploads}", "on" if self.server.uploads else "off")
+            return self._answer(200, page.encode(), "text/html; charset=utf-8")
         if not self._allowed():
             return
         if self.path not in ("/model", "/status"):
@@ -182,26 +325,45 @@ class Handler(BaseHTTPRequestHandler):
         """Accept runs, if the server takes uploads."""
         if not self._allowed():
             return
-        if self.path != "/runs":
+        asked = self.path == "/recommend"
+        if self.path != "/runs" and not asked:
             return self._json(404, {"error": "unknown address"})
-        if not self.server.uploads:
+        if not asked and not self.server.uploads:
             return self._json(403, {"error": "this server accepts no uploads"})
-        if not self.server.limiter(self._address()):
-            return self._json(429, {"error": "too many uploads from this address; try again in an hour"})
+        if not (self.server.questions if asked else self.server.limiter)(self._address()):
+            return self._json(429, {"error": "too many requests from this address; try again in an hour"})
         length = self.headers.get("Content-Length", "")
         if not length.isdecimal() or int(length) > LONGEST:
             return self._json(413, {"error": f"an upload needs a length of at most {LONGEST} bytes"})
+        if asked:
+            return self._recommend(int(length))
         try:
             runs = json.loads(self.rfile.read(int(length)))["runs"]
             if not isinstance(runs, list) or len(runs) > MOST:
                 raise ValueError
         except (ValueError, KeyError, TypeError, RecursionError):
             return self._json(400, {"error": f"expected at most {MOST} runs"})
-        self._json(200, self.server.pool.add(runs))
+        try:
+            answer = self.server.pool.add(runs)
+        except (OSError, sqlite3.Error) as error:    # the client keeps the runs and sends them again
+            print(f"error: storing: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            return self._json(503, {"error": "the runs could not be stored; try again later"})
+        self._json(200, answer)
+
+    def _recommend(self, length: int):
+        try:
+            if length > 20_000:
+                raise ValueError("the question is too long")
+            answer = self.server.adviser and self.server.adviser(json.loads(self.rfile.read(length)))
+        except (ValueError, RecursionError) as error:
+            return self._json(400, {"error": str(error)[:200]})
+        if not answer:
+            return self._json(503, {"error": "the models are not trained yet"})
+        self._json(200, answer)
 
 
 class Limiter:
-    """At most ``most`` uploads per hour from one address. The addresses are only kept in memory."""
+    """At most ``most`` requests per hour from one address. The addresses are only kept in memory."""
 
     def __init__(self, most: int):
         self.most, self._hour, self._seen, self._lock = most, 0, {}, threading.Lock()
@@ -222,11 +384,12 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, pool: Pool, host: str = "127.0.0.1", port: int = 8765, token: str | None = None, uploads: bool = True,
-                 cert=None, key=None, public: bool = False, behindProxy: bool = False, hourly: int = 120):
+                 cert=None, key=None, public: bool = False, behindProxy: bool = False, hourly: int = 120, adviser: Adviser | None = None):
         if not isLocal(host) and not token and not public:
             raise ValueError(f"other computers can reach {host}: set a token in {TOKEN}, or use --public")
         self.pool, self.token, self.uploads = pool, None if public else token, uploads
-        self.behindProxy, self.limiter = behindProxy, Limiter(hourly)
+        self.behindProxy, self.adviser = behindProxy, adviser
+        self.limiter, self.questions = Limiter(hourly), Limiter(10 * hourly)
         super().__init__((host, port), Handler)
         if cert:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -238,6 +401,17 @@ class Server(ThreadingHTTPServer):
         error = sys.exc_info()[1]
         if not isinstance(error, OSError):
             print(f"error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+
+
+def configured(path=None) -> dict:
+    """The settings of the section [server] by the names of the command line."""
+    values = conf.read(path) if path else conf.inForce()
+    names = {"behindProxy": "behind_proxy", "keyFile": "key_file", "tlsCert": "tls_cert", "tlsKey": "tls_key"}
+    found = {names.get(name, name): value for (section, name), value in values.items() if section == "server"}
+    for name in ("uploads", "recommendations"):
+        if name in found:
+            found[f"no_{name}"] = not found.pop(name)
+    return found
 
 
 def main(arguments=None) -> int:
@@ -254,15 +428,27 @@ def main(arguments=None) -> int:
     parser.add_argument("--tls-cert", metavar="FILE", help="certificate, for https")
     parser.add_argument("--tls-key", metavar="FILE", help="private key of the certificate")
     parser.add_argument("--export", metavar="FILE", help="write the model to a file and end, e.g. for a static website")
+    parser.add_argument("--persist", metavar="FOLDER", help="a folder that survives a restart, if that of --folder does not")
+    parser.add_argument("--hourly", type=int, default=120, help="uploads per hour from one address (default: %(default)s)")
+    parser.add_argument("--no-recommendations", action="store_true", help="train no models and answer no /recommend")
+    parser.add_argument("--conf", metavar="FILE", help="read the [server] settings of this file instead of those of the permanent "
+                        "configuration; what the command line states wins")
+    given, _ = parser.parse_known_args(arguments)
+    try:
+        parser.set_defaults(**configured(given.conf))
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     options = parser.parse_args(arguments)
     try:
-        pool = Pool(options.folder, secretKey(options.key_file, options.folder))
+        pool = Pool(options.folder, secretKey(options.key_file, options.folder), persist=options.persist)
         if options.export:
             writeSafely(Path(options.export), pool.model()[0], 0o644)
             print(f"wrote the model to {options.export}")
             return 0
         server = Server(pool, options.host, options.port, os.environ.get(TOKEN), not options.no_uploads, options.tls_cert,
-                        options.tls_key, options.public, options.behind_proxy)
+                        options.tls_key, options.public, options.behind_proxy, options.hourly,
+                        None if options.no_recommendations else Adviser(pool))
     except ImportError:
         print('error: the server needs: pip install "atfpm[server]"', file=sys.stderr)
         return 1
@@ -273,11 +459,15 @@ def main(arguments=None) -> int:
           f"{'on' if server.uploads else 'off'}; token {'needed' if server.token else 'not needed'}; stop with Ctrl+C", flush=True)
     if not options.tls_cert and not isLocal(options.host):
         print("warning: without --tls-cert the token and the runs travel unencrypted, unless a proxy adds https", file=sys.stderr)
+    if server.adviser:
+        server.adviser.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if server.adviser:
+            server.adviser.stop()
         server.server_close()
     return 0
 

@@ -15,6 +15,7 @@ import numpy as np
 from atfpm.agent import features as meta
 from atfpm.agent.experience import Experience
 from atfpm.agent.schema import COOCCURRENCE, DESCRIPTIONS, REQUIRED, WHOLE, candidates, canonical
+from atfpm.agent.sharing import readSettings
 from atfpm.agent.transfer import (AttributeProfile, ExecutionTransfer, PartitionTransfer, ThresholdTransfer,
                                    expectedImprovement, pareto, reference, usable, vector)
 from atfpm.data.database import FuzzyDatabase
@@ -22,7 +23,7 @@ from atfpm.data.profile import profile
 from atfpm.engine.fixedPoint import UNIT
 from atfpm.fuzzify.partition import Partition
 
-MODELS = 1                                           # changes whenever the models learn in another way
+MODELS = 2                                           # changes whenever the models learn in another way
 SMALL_GAIN = 0.05                                    # a setting must promise 5% to replace the reference
 
 
@@ -281,8 +282,8 @@ class ConfigurationAgent:
 class OptimizationAgent:
     """Chooses the execution setting: transferred, then adapted by a few trial runs on a sample if that can pay off."""
 
-    def __init__(self, configuration: ConfigurationAgent, payback: float = 10.0):
-        self.configuration, self.payback = configuration, payback
+    def __init__(self, configuration: ConfigurationAgent, payback: float = 10.0, model=None):
+        self.configuration, self.payback, self.model = configuration, payback, model
 
     def score(self, seconds, memory, objective: str):
         """The cost to be minimised for an objective."""
@@ -327,12 +328,52 @@ class OptimizationAgent:
         if value[best] > math.log(1 - SMALL_GAIN):
             return {"execution": safe, "origin": "default", "trials": log, "predictedSeconds": base,
                     "reason": "no setting promises a gain of 5% over the default settings"}
+        # a language model takes seconds, so that it is asked only if the run is long enough
+        reviewed = self._review(found, objective, options, value, seconds, memory, spread, best, front) \
+            if base > self.payback else None
+        if reviewed is not None:
+            best, why = reviewed
+            return {"execution": options[best], "origin": "language model", "trials": log,
+                    "predictedSeconds": base * math.exp(float(seconds[best])),
+                    "reason": "chosen by the language model among the settings that transfer learning proposes: " + why}
         return {"execution": options[best], "origin": origin, "trials": log,
                 "predictedSeconds": base * math.exp(float(seconds[best])),
                 "reason": f"predicted: {math.exp(-float(seconds[best])):.2f} times as fast as the default settings, with "
                           f"{math.exp(float(memory[best])):.2f} times their search memory",
                 "paretoFront": [{"execution": options[i], "relativeSeconds": round(math.exp(float(seconds[i])), 3),
                                  "relativeMemory": round(math.exp(float(memory[i])), 3)} for i in front[:10]]}
+
+
+    def _review(self, found, objective, options, value, seconds, memory, spread, best, front):
+        """Let the language model choose among the best settings. It cannot invent one, nor take one that is predicted to be
+        much worse than the best; (index, reason), or None to keep the best."""
+        if self.model is None:
+            return None
+        order = dict.fromkeys([best, *(i for i in front if value[i] <= value[best] + TOLERANCE),
+                               *(int(i) for i in np.argsort(value)[:4])])
+        short = [i for i in order if value[i] <= value[best] + TOLERANCE][:8]
+        if len(short) < 2:
+            return None
+        table = [{"choice": n, "execution": options[i], "relativeSeconds": round(math.exp(float(seconds[i])), 3),
+                  "relativeMemory": round(math.exp(float(memory[i])), 3), "uncertainty": round(float(spread[i]), 3)}
+                 for n, i in enumerate(short)]
+        try:
+            answer = self.model.structured([{"role": "user", "content": json.dumps({
+                "objective": objective, "task": found, "settings": table})}], REVIEW_SCHEMA, system=REVIEW_SYSTEM)
+            if not 0 <= answer["choice"] < len(short):
+                return None
+            return short[answer["choice"]], " ".join(answer["reason"].split())[:300]
+        except Exception:                            # noqa: BLE001 - the choice must not depend on a model
+            return None
+
+
+TOLERANCE = math.log(1.15)                           # a language model may prefer a setting that is up to 15% worse
+REVIEW_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["choice", "reason"],
+                 "properties": {"choice": {"type": "integer"}, "reason": {"type": "string"}}}
+REVIEW_SYSTEM = """You choose the execution setting of a fuzzy pattern-mining run. The settings change the runtime and the \
+memory, never the patterns. "task" describes the data, the thresholds and the computer; sizes are decimal logarithms. Every \
+setting has a predicted runtime and memory relative to the default, and the uncertainty of the logarithm of the runtime. \
+Answer with the number of one setting and a short reason that uses only facts that are given."""
 
 
 # -- 5. the Monitoring agent ----------------------------------------------------------------------------------------------
@@ -367,5 +408,7 @@ class LearningAgent:
         """Store a run and return its number, unless it says nothing about the setting."""
         if "process ended without a result" in (result.get("message") or ""):
             return None                              # says nothing about the setting
-        return self.experience.add(task, source, family, parameters, found, execution, result, **{"user": self.user} | more)
+        if readSettings(self.experience.path.parent)["record"] is False:
+            return None                              # the user wants no statistics
+        return self.experience.add(task, source, family, parameters, found, execution, result, **{"user": self.user, "algorithmName": "agent"} | more)
 

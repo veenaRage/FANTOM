@@ -168,7 +168,7 @@ class AtfpmAgent:
         self.dataset = DatasetAgent(self.knowledge, model)
         self.requirement = RequirementAgent(model)
         self.configuration = ConfigurationAgent(self.experience)
-        self.optimization = OptimizationAgent(self.configuration)
+        self.optimization = OptimizationAgent(self.configuration, model=model)
         self.monitoring = MonitoringAgent()
         self.learning = LearningAgent(self.experience, self.knowledge, user or currentUser())
 
@@ -184,6 +184,14 @@ class AtfpmAgent:
     def recommend(self, database, **options) -> Result:
         """Everything but the full run: the thresholds, the execution setting and the expected runtime."""
         return self.run(database, _recommendOnly=True, **options)
+
+    def pursue(self, database, goal: str, *, maxSteps: int = 5, **options):
+        """Pursue a goal over up to ``maxSteps`` experiments: observe each outcome, decide, and act again if the goal was not
+        reached, e.g. because the thresholds gave no patterns or needed too much time. The language model decides, if there is
+        one, else rules. Thresholds that you gave are only changed after your approval (kind ``revise``), whatever the
+        autonomy. ``options`` are those of :meth:`run`. Returns a :class:`atfpm.agent.pursue.Pursuit`."""
+        from atfpm.agent.pursue import pursue
+        return pursue(self, database, goal, maxSteps=maxSteps, **options)
 
     def run(self, database=None, request: str | None = None, *, family: str | None = None, parameters: dict | None = None,
             neighbours=None, targetPatterns: tuple[int, int] | None = None, objective: str | None = None,

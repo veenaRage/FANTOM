@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&amp;display=swap">
 <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"></head><body>
 <nav><a href="index.html">ATFPM</a><a href="algorithms.html">Algorithms</a><a href="solo.html">Solo</a><a href="client.html">Client</a><a href="server.html" aria-current="page">Server</a><a href="developer.html">Developer</a><a href="index.html#notebooks">Notebooks</a><a href="https://github.com/veenaRage/atfpm">GitHub</a><a class="feedback" href="https://github.com/veenaRage/atfpm/issues/new?template=feedback.yml">Give feedback</a></nav>
-<main class="guide"><aside aria-label="On this page"><a href="#group">For a group</a><a href="#key">Encrypted storage and its key</a><a href="#continuous">For everyone, continuously</a><a href="#github">What GitHub can and cannot do</a><a href="#uploads">Stop accepting uploads</a></aside><div>
+<main class="guide"><aside aria-label="On this page"><a href="#group">For a group</a><a href="#key">Encrypted storage and its key</a><a href="#continuous">For everyone, continuously</a><a href="#huggingface">On Hugging Face</a><a href="#github">What GitHub can and cannot do</a><a href="#uploads">Stop accepting uploads</a></aside><div>
 <h1>Run a server</h1>
 <p class="lead">A server collects the runs of its clients in an encrypted file and hands out the pooled model. It needs a computer that is always on.</p>
 <section id="group"><h2>For a group</h2>
@@ -38,6 +38,13 @@ systemctl enable --now atfpm-server
 systemctl reload caddy</pre>
 <p>Check it with <code>curl https://your-domain/status</code>. <code>--public</code> admits clients without a token and limits each address to 120 uploads per hour.</p>
 <p>Anyone can send invented numbers to a public server. Records with impossible values are refused, but plausible false ones are not. They can make the recommendations worse; they cannot change which patterns a search finds.</p>
+</section>
+<section id="huggingface"><h2>On Hugging Face</h2>
+<p>A Docker Space can run the server. It needs a PRO plan, and its disk is emptied at every restart, so that a private bucket keeps the runs and the trained models:</p>
+<pre>pip install huggingface_hub cryptography
+hf auth login
+python deploy/huggingface/deploy.py your-name/atfpm-server</pre>
+<p>On any other host whose disk does not stay, <code>--persist FOLDER</code> does the same.</p>
 </section>
 <section id="github"><h2>What GitHub can and cannot do</h2>
 <p>GitHub cannot run the server. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">GitHub Pages</a> only delivers files, <a href="https://docs.github.com/en/actions/reference/limits">a job in GitHub Actions</a> ends after six hours, and the <a href="https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features">terms</a> exclude using Actions or Codespaces as a server.</p>

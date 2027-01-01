@@ -2,8 +2,26 @@
 
 Every push to `main` is released, and the last part of the version counts the commits. This file lists the changes by date.
 
+## 2026-12-31
+
+- `atfpm-tune` draws random fuzzy databases of four types, runs the algorithms with many thresholds and settings, and trains the
+  transfer models with the results.
+- Every algorithm has a file of its own in `atfpm/patterns`, with its definition, its pruning rules and an example. Earlier imports
+  such as `from atfpm.patterns.time import periodic` still work.
+
 ## 2026-12-29
 
+- `atfpm.setTransferLearning` decides for every mining function and the agents what they learn from, whether the statistics of a run
+  are kept or sent, when, and to which server. `share=False` leaves out one call, and `execution="auto"` or `autoConfigure` uses the
+  settings that were learned. `atfpm.recommend` only shows them.
+- The public server `https://everest.u-aizu.ac.jp/atfpm` is the default, after a notice; nothing is sent before the run that follows it.
+- The settings are kept in `~/.config/atfpm/atfpm.conf`. The program `atfpm-conf` shows and changes them, and uses another file for
+  one program; `atfpm.conf.use` does so in Python. Settings of earlier versions are taken over.
+- Every record names the function that was called in `algorithmName`.
+- `agent.pursue` pursues a goal over several experiments; thresholds that the user gave are only changed after approval.
+- A language model may choose among the best execution settings.
+- The server answers `/recommend`, stores its trained models, and keeps all runs in a second folder with `--persist`.
+- `deploy/huggingface` puts the server on Hugging Face.
 - Four generators of random fuzzy databases, ported from PAMI, in `atfpm.data.generators`: `FuzzyTransactionalDatabase` (PAMI's
   `FuzzyDatabase`), `FuzzyTemporalDatabase`, `FuzzyGeoReferentialTransactionalDatabase` and `FuzzyGeoReferentialTemporalDatabase`.
 - A notebook on synthetic databases.

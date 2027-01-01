@@ -15,42 +15,42 @@
 <p>Which items occur together often? Parameters: <code>minSup</code>.</p>
 <img src="multimedia/frequent.jpg" width="1800" height="990" loading="lazy" alt="Three stations over eight hours. The degree of {A, B} is the smaller of its two degrees, and the sum 3.7 reaches minSup = 3.">
 <details><summary>Watch it in Python</summary><img src="multimedia/frequent.gif" width="940" height="586" loading="lazy" alt="Animation: a small database is typed in, the function frequent is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/02_frequent_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/02_frequent_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/frequent.py">Source code</a></p></section>
 <section id="correlated"><h2>Correlated patterns</h2>
 <p>Which items belong together, also if they are rare? Parameters: <code>minSup</code>, <code>minAllConf</code>.</p>
 <img src="multimedia/correlated.jpg" width="1800" height="990" loading="lazy" alt="{A, B} has the all-confidence 3.7 / 5 = 0.74 and is kept; {A, C} has 0.14 and is dropped.">
 <details><summary>Watch it in Python</summary><img src="multimedia/correlated.gif" width="940" height="611" loading="lazy" alt="Animation: a small database is typed in, the function correlated is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/03_correlated_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/03_correlated_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/correlated.py">Source code</a></p></section>
 <section id="periodic"><h2>Periodic patterns</h2>
 <p>Which items occur together regularly? Parameters: <code>minSup</code>, <code>maxPer</code>.</p>
 <img src="multimedia/periodic.jpg" width="1800" height="990" loading="lazy" alt="The gaps between the hours of {A, B} are 1, 2, 1 and 3; the longest, 3, is within maxPer = 3.">
 <details><summary>Watch it in Python</summary><img src="multimedia/periodic.gif" width="940" height="586" loading="lazy" alt="Animation: a small database is typed in, the function periodic is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/04_periodic_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/04_periodic_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/periodic.py">Source code</a></p></section>
 <section id="partiallyPeriodic"><h2>Partially periodic patterns</h2>
 <p>Which are regular for some time, even if absent for long at others? Parameters: <code>minSup</code>, <code>maxIAT</code>, <code>minPS</code>.</p>
 <img src="multimedia/partiallyPeriodic.jpg" width="1800" height="990" loading="lazy" alt="Three of the four gaps of {A, B} are at most maxIAT = 2, which reaches minPS = 3; the longer one is tolerated.">
 <details><summary>Watch it in Python</summary><img src="multimedia/partiallyPeriodic.gif" width="940" height="611" loading="lazy" alt="Animation: a small database is typed in, the function partiallyPeriodic is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/05_partially_periodic_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/05_partially_periodic_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/partiallyPeriodic.py">Source code</a></p></section>
 <section id="segmentPeriodic"><h2>Segment-periodic patterns</h2>
 <p>Which events happen at the same time of the day, day after day? Parameters: <code>minSup</code>, and a segmented database.</p>
 <img src="multimedia/segmentPeriodic.jpg" width="1800" height="990" loading="lazy" alt="Station A is unhealthy in the first and the fourth hour of both segments, with the support 1.5.">
 <details><summary>Watch it in Python</summary><img src="multimedia/segmentPeriodic.gif" width="940" height="611" loading="lazy" alt="Animation: a small database is typed in, the function segmentPeriodic is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/06_segment_periodic_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/06_segment_periodic_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/segmentPeriodic.py">Source code</a></p></section>
 <section id="georeferenced"><h2>Georeferenced patterns</h2>
 <p>Which nearby places behave alike at the same time? Parameters: <code>minSup</code>, <code>neighbours</code>.</p>
 <img src="multimedia/georeferenced.jpg" width="1800" height="990" loading="lazy" alt="A and B are neighbours and form a pattern; C is too far away and is never combined with them.">
 <details><summary>Watch it in Python</summary><img src="multimedia/georeferenced.gif" width="940" height="611" loading="lazy" alt="Animation: a small database is typed in, the function georeferenced is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/07_georeferenced_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/07_georeferenced_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/georeferenced.py">Source code</a></p></section>
 <section id="georeferencedPeriodic"><h2>Georeferenced periodic patterns</h2>
 <p>Which nearby places behave alike regularly? Parameters: <code>minSup</code>, <code>neighbours</code>, <code>maxPer</code>.</p>
 <img src="multimedia/georeferencedPeriodic.jpg" width="1800" height="990" loading="lazy" alt="The neighbours A and B have the support 3.7, and their longest gap is 3 hours.">
 <details><summary>Watch it in Python</summary><img src="multimedia/georeferencedPeriodic.gif" width="940" height="636" loading="lazy" alt="Animation: a small database is typed in, the function georeferencedPeriodic is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/08_georeferenced_periodic_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/08_georeferenced_periodic_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/georeferencedPeriodic.py">Source code</a></p></section>
 <section id="coverage"><h2>Coverage patterns</h2>
 <p>Which few items reach many rows without repeating each other? Parameters: <code>minRF</code>, <code>minCS</code>, <code>maxOR</code>.</p>
 <img src="multimedia/coverage.jpg" width="1800" height="990" loading="lazy" alt="A and C together cover 6.5 of 8 hours, and C repeats only 23% of its support in the hours of A.">
 <details><summary>Watch it in Python</summary><img src="multimedia/coverage.gif" width="940" height="536" loading="lazy" alt="Animation: a small database is typed in, the function coverage is called, and the patterns with their measures are printed."></details>
-<p><a href="notebooks/09_coverage_patterns.html">Notebook with real data</a></p></section>
+<p><a href="notebooks/09_coverage_patterns.html">Notebook with real data</a> · <a href="https://github.com/veenaRage/atfpm/blob/main/atfpm/patterns/coverage.py">Source code</a></p></section>
 <section id="generate"><h2>Make a database to try them</h2>
 <p>Four generators draw random fuzzy databases of any size, with or without timestamps and places.</p>
 <pre>from atfpm.data.generators import FuzzyTransactionalDatabase

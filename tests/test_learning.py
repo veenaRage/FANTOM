@@ -80,7 +80,7 @@ def test_every_algorithm_sends_the_same_fields(tmp_path, family, parameters):
     assert agent.learn(DATABASE, parameters, family, runs=2)["failed"] == 0
     for run in agent.experience.runs(packaged=False):
         record = anonymous(run, "salt")
-        assert record.keys() == set(FIELDS) and valid(record) and "user" not in record
+        assert record.keys() == {*FIELDS, "algorithmName"} and valid(record) and "user" not in record
         assert record["optional"] and all(record[name] is not None for name in (
             "features", "execution", "seconds", "searchMemoryMB", "peakMemoryMB", "patterns", "communicationMB", "limits"))
 

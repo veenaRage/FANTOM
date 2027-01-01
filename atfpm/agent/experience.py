@@ -16,7 +16,7 @@ PACKAGED = Path(__file__).with_name("experience.jsonl.gz")
 COLUMNS = ("task", "source", "family", "parameters", "features", "execution", "status", "seconds", "cpuSeconds",
            "searchMemoryMB", "patterns", "digest", "message", "version", "time", "algorithm", "user", "chosenBy",
            "recommended", "accepted", "validation", "optional", "limits", "peakMemoryMB", "communicationMB", "energyJoule",
-           "hardware")
+           "hardware", "algorithmName", "reserved")
 JSON = ("parameters", "features", "execution", "chosenBy", "recommended", "optional", "limits", "hardware")
 MEASURED = ("status", "seconds", "cpuSeconds", "searchMemoryMB", "peakMemoryMB", "communicationMB", "energyJoule", "patterns",
             "digest", "message")
@@ -28,11 +28,22 @@ def home() -> Path:
     return Path(os.environ.get("ATFPM_HOME", Path.home() / ".cache" / "atfpm"))
 
 
+def allPackaged() -> list[dict]:
+    """The runs that come with ATFPM."""
+    if not PACKAGED.exists():
+        return []
+    with gzip.open(PACKAGED, "rt", encoding="utf-8") as file:
+        return [dict.fromkeys(COLUMNS) | json.loads(line) for line in file]
+
+
 class Experience:
     """An SQLite file on this computer. ``task`` identifies a database with its thresholds by a checksum, and
     ``source`` groups databases of the same origin, which must not be split between training and testing. ``family`` is
     the kind of patterns, such as ``periodic``, and ``parameters`` holds its thresholds as they were given.
 
+    ``algorithmName`` is the function that was called, such as ``periodic`` or ``mineTopK``, or ``agent``.
+    ``reserved`` is None for a run that may be sent, ``kept`` for one that was made while uploads were off, and else the address
+    of the server (or ``temporary``) to which temporary settings restrict it.
     ``user`` made the run, ``chosenBy`` says of every threshold and of the execution setting whether the user, the agent or
     an experiment chose it, ``recommended`` is what the agent proposed, and ``accepted`` whether the user agreed (None if
     nobody was asked). ``validation`` is the verdict of the independent check, ``optional`` tells which optional features
@@ -57,14 +68,15 @@ class Experience:
     def add(self, task: str, source: str, family: str, parameters: dict, features: dict, execution: dict,
             result: dict, *, algorithm: str = OWN, user: str | None = None, chosenBy: dict | None = None,
             recommended: dict | None = None, accepted: bool | None = None, limits: dict | None = None,
-            optional: dict | None = None) -> int:
+            optional: dict | None = None, algorithmName: str | None = None) -> int:
         """Store the measurements of one run, and return its number. A neighbourhood is no threshold and is not stored."""
         from atfpm.agent import VERSION
+        from atfpm.agent.sharing import reservation
         thresholds = {name: value for name, value in parameters.items() if name != "neighbours" and value is not None}
         if optional is None and algorithm == OWN:
             optional = optionalFeatures(parameters | ({"neighbours": True} if features.get("spatial") else {}), execution)
         text = lambda value: None if value is None else json.dumps(value)
-        values = {"algorithm": algorithm, "user": user, "chosenBy": text(chosenBy), "recommended": text(recommended),
+        values = {"reserved": reservation(self.path.parent), "algorithm": algorithm, "algorithmName": algorithmName, "user": user, "chosenBy": text(chosenBy), "recommended": text(recommended),
                   "accepted": accepted, "validation": None, "hardware": text(hardware()), "optional": text(optional), "limits": text(limits), "task": task, "source": source, "family": family, "parameters": json.dumps(thresholds),
                   "features": json.dumps(features), "execution": json.dumps(execution),
                   "version": VERSION, "time": datetime.datetime.now(JST).isoformat(timespec="seconds"),
@@ -72,6 +84,16 @@ class Experience:
         with self._connect() as connection:
             return connection.execute(f"INSERT INTO runs ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
                                       [values[name] for name in COLUMNS]).lastrowid
+
+    def release(self) -> None:
+        """Allow the runs to be sent that were made while uploads were off; those of temporary settings stay reserved."""
+        with self._connect() as connection:
+            connection.execute("UPDATE runs SET reserved = NULL WHERE reserved = 'kept'")
+
+    def restrict(self, numbers: list[int]) -> None:
+        """Runs of temporary settings that were sent: nothing sends them again."""
+        with self._connect() as connection:
+            connection.executemany("UPDATE runs SET reserved = 'temporary' WHERE id = ?", [(n,) for n in numbers])
 
     def judge(self, number: int, validation: str) -> None:
         """Add the verdict of the independent check to a run."""
@@ -124,17 +146,16 @@ class Experience:
         own = [run for _, run in self.numbered()]
         if not packaged:
             return own
-        found = []
-        if PACKAGED.exists():
-            with gzip.open(PACKAGED, "rt", encoding="utf-8") as file:
-                found = [dict.fromkeys(COLUMNS) | json.loads(line) for line in file]
-        from atfpm.agent.sharing import downloaded
-        return found + downloaded(self.path.parent, own) + own
+        from atfpm.agent.sharing import downloaded, readSettings
+        learnFrom = readSettings(self.path.parent)["learnFrom"]
+        if learnFrom == "none":
+            return []
+        return allPackaged() + downloaded(self.path.parent, own) + (own if learnFrom != "latest" else [])
 
     def export(self, path: str | os.PathLike) -> int:
         """Write the runs of this file, without times, messages and users, as compressed JSON lines."""
         runs = self.runs(packaged=False)
         with gzip.open(path, "wt", encoding="utf-8") as file:
             for run in runs:
-                file.write(json.dumps({k: v for k, v in run.items() if k not in ("time", "message", "user")}) + "\n")
+                file.write(json.dumps({k: v for k, v in run.items() if k not in ("time", "message", "user", "reserved")}) + "\n")
         return len(runs)
